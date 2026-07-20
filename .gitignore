@@ -1,0 +1,39 @@
+~*
+TAGS
+tags
+GPATH
+GRTAGS
+GTAGS
+*~
+junk*
+jnq*
+!*.exe
+*.o
+*.mod
+*.pro.user
+*.txt
+*.bak
+!**/CMakeLists.txt
+!**/*.txt
+__pycache__
+cmake-build-debug
+cmake-build-release
+CMakeFiles
+fnd
+lib/77bit/tmp
+lib/tmp
+lib/ftrsd
+
+# Local mirror inputs and Codex workspace metadata.
+/source-archives/
+/.agents/
+/.codex/
+
+# This project has a real source directory named lib. Override broad global
+# ignore files that commonly reserve /lib for generated dependencies, while
+# retaining the upstream exclusions above.
+!/lib/
+!/lib/**
+/lib/77bit/tmp/
+/lib/tmp/
+/lib/ftrsd/
