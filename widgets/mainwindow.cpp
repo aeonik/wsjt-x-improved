@@ -498,10 +498,9 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
         m_config.udp_server_name (), m_config.udp_server_port (),
         m_config.udp_interface_names (), m_config.udp_TTL (),
         this}},
-  m_psk_Reporter {&m_config, QString {"WSJT-X v" + version () + " i+"}.simplified ()},     // UR
+  m_psk_Reporter {&m_config, QString {"WSJT-X v" + version () + " iws+"}.simplified ()},     // UR
   m_manual {&m_network_manager},
-  m_block_udp_status_updates {false},
-  m_useDarkStyle {false}
+  m_block_udp_status_updates {false}
 {
   ui->setupUi(this);
   setUnifiedTitleAndToolBarOnMac (true);
@@ -9707,6 +9706,7 @@ void MainWindow::on_actionFST4_triggered()
     ui->cbHoldTxFreq->setChecked (HoldTxFreqStatus);
   });
   m_mode="FST4";
+  m_mode="FST4";
   if(m_specOp==SpecOp::HOUND) {
   m_config.setSpecial_None();
   m_specOp=m_config.special_op_id();
@@ -10498,7 +10498,7 @@ void MainWindow::switch_mode (Mode mode)
   ui->tabWidget->setVisible(!b);
   if(b) {
     ui->DX_controls_widget->setVisible(false);
-    ui->rh_decodes_widget->setVisible (false);     // UR disable for AL + widescreen versions
+//    ui->rh_decodes_widget->setVisible (false);     // UR disable for AL + widescreen versions
     ui->lh_decodes_title_label->setVisible(false);
   }
   QTimer::singleShot (500, [=] {
@@ -10510,7 +10510,7 @@ void MainWindow::switch_mode (Mode mode)
 
 void MainWindow::WSPR_config(bool b)
 {
-  ui->rh_decodes_widget->setVisible(!b);     // UR disable for AL + widescreen version
+//  ui->rh_decodes_widget->setVisible(!b);     // UR disable for AL + widescreen version
   ui->controls_stack_widget->setCurrentIndex (b && m_mode != "Echo" ? 1 : 0);
   ui->QSO_controls_widget->setVisible (!b);
   ui->DX_controls_widget->setVisible (!b or (m_mode=="Echo"));
