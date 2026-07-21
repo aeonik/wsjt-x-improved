@@ -547,9 +547,11 @@
  *      A configured loopback UDP server may offer one selected FT8 or FT4
  *      decode for passive insertion into Band Activity and ALL.TXT. WSJT-X
  *      accepts it only when the separate external-decode option is enabled,
- *      the target Id and sender endpoint match exactly, current mode and dial
- *      already match, and transmit state is inactive. This request never
- *      enables transmission, reports the decode, or starts auto-sequencing.
+ *      the target Id and sender endpoint match exactly, the current dial
+ *      already matches, and transmit state is inactive. It may switch between
+ *      FT8 and FT4 and set the selected receive offset while preserving the
+ *      dial, AutoSeq, and Tx offset. This request never enables transmission,
+ *      reports the decode, or starts auto-sequencing.
  *
  * ExternalDecodeAck Out  18                     quint32
  *                         Id (unique key)        utf8

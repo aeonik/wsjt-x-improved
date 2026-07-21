@@ -57,6 +57,9 @@ public:
   // enable incoming messages
   Q_SLOT void enable (bool);
 
+  // independently enable the narrow trusted-local external decode path
+  Q_SLOT void enable_external_decodes (bool);
+
   // outgoing messages
   Q_SLOT void status_update (Frequency, QString const& mode, QString const& dx_call, QString const& report
                              , QString const& tx_mode, bool tx_enabled, bool transmitting, bool decoding

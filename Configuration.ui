@@ -2339,7 +2339,7 @@ comments field.</string>
             <item>
              <widget class="QCheckBox" name="accept_external_decodes_check_box">
               <property name="toolTip">
-               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Allow the configured local UDP server to insert a selected FT8 or FT4 CQ/QRZ into Band Activity and ALL.TXT. The decode is accepted only when the dial frequency and mode already match, and it never enables transmission.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Allow the configured local UDP server to prepare one selected FT8 or FT4 CQ/QRZ in passive receive state and insert it into Band Activity and ALL.TXT. The peer, radio state, and dial frequency must match; this option never enables transmission or other UDP requests.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
               </property>
               <property name="text">
                <string>Accept trusted external decodes (local only)</string>

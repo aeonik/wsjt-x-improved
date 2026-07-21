@@ -898,6 +898,10 @@ private:
   QHash<QString, QDateTime> m_externalDecodeActions;
   QHash<QString, ExternalDecodeRecord> m_externalDecodeLines;
   QSet<QString> m_externalHistoryLines;
+  QSet<QString> m_externalLoggedLines;
+  bool m_externalDecodePending {false};
+  bool m_externalModeSwitch {false};
+  quint64 m_externalDecodeGeneration {0};
 
   //---------------------------------------------------- private functions
   void readSettings();

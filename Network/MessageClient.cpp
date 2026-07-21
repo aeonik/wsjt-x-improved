@@ -37,6 +37,7 @@ public:
         port_type server_port, int TTL, MessageClient * self)
     : self_ {self}
     , enabled_ {false}
+    , external_decodes_enabled_ {false}
     , id_ {id}
     , version_ {version}
     , revision_ {revision}
@@ -86,6 +87,7 @@ public:
 
   MessageClient * self_;
   bool enabled_;
+  bool external_decodes_enabled_;
   QString id_;
   QString version_;
   QString revision_;
@@ -230,6 +232,10 @@ void MessageClient::impl::parse_message (QByteArray const& msg
       NetworkMessage::Reader in {msg};
       if (OK == check_status (in))
         {
+          auto const trusted_local_peer = in.id () == id_
+            && !server_.isNull () && !is_multicast_address (server_)
+            && server_.isLoopback () && sender_address.isLoopback ()
+            && sender_address == server_ && sender_port == server_port_;
           if (NetworkMessage::ExternalDecode == in.type ()
               && (in.id () != id_
                   || !server_.isLoopback ()
@@ -246,7 +252,11 @@ void MessageClient::impl::parse_message (QByteArray const& msg
               schema_ = in.schema ();
             }
 
-          if (!enabled_)
+          auto const narrow_external_request = external_decodes_enabled_
+            && trusted_local_peer
+            && (NetworkMessage::ExternalDecode == in.type ()
+                || NetworkMessage::Reply == in.type ());
+          if (!enabled_ && !narrow_external_request)
             {
               TRACE_UDP ("message processing disabled for id:" << in.id ());
               return;
@@ -279,10 +289,7 @@ void MessageClient::impl::parse_message (QByteArray const& msg
                            << modifiers);
                 if (check_status (in) != Fail)
                   {
-                    auto const trusted_unicast = in.id () == id_
-                      && !server_.isNull () && !is_multicast_address (server_)
-                      && server_.isLoopback () && sender_address.isLoopback ()
-                      && sender_address == server_ && sender_port == server_port_;
+                    auto const trusted_unicast = trusted_local_peer;
                     Q_EMIT self_->reply (time, snr, delta_time, delta_frequency
                                          , QString::fromUtf8 (mode), QString::fromUtf8 (message)
                                          , low_confidence, modifiers, trusted_unicast);
@@ -430,12 +437,12 @@ void MessageClient::impl::parse_message (QByteArray const& msg
                 // to both this exact WSJT-X id and the configured UDP peer.
                 QByteArray action_id;
                 QByteArray source;
-                Frequency dial_frequency;
+                Frequency dial_frequency {0};
                 QByteArray protocol_mode;
-                quint64 slot_epoch_ms;
-                qint32 snr;
-                double delta_time;
-                quint32 delta_frequency;
+                quint64 slot_epoch_ms {0};
+                qint32 snr {0};
+                double delta_time {0.};
+                quint32 delta_frequency {0};
                 QByteArray mode_marker;
                 QByteArray message;
                 bool low_confidence {false};
@@ -627,6 +634,11 @@ void MessageClient::set_TTL (int TTL)
 void MessageClient::enable (bool flag)
 {
   m_->enabled_ = flag;
+}
+
+void MessageClient::enable_external_decodes (bool flag)
+{
+  m_->external_decodes_enabled_ = flag;
 }
 
 void MessageClient::status_update (Frequency f, QString const& mode, QString const& dx_call

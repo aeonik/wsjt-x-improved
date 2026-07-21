@@ -675,6 +675,7 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
 
   // Network message handlers
   m_messageClient->enable (m_config.accept_udp_requests ());
+  m_messageClient->enable_external_decodes (m_config.accept_external_decodes ());
   connect (m_messageClient, &MessageClient::clear_decodes, [this] (quint8 window) {
       ++window;
       if (window & 1)
@@ -938,6 +939,8 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
   connect (&m_config, &Configuration::udp_server_port_changed, m_messageClient, &MessageClient::set_server_port);
   connect (&m_config, &Configuration::udp_TTL_changed, m_messageClient, &MessageClient::set_TTL);
   connect (&m_config, &Configuration::accept_udp_requests_changed, m_messageClient, &MessageClient::enable);
+  connect (&m_config, &Configuration::accept_external_decodes_changed
+           , m_messageClient, &MessageClient::enable_external_decodes);
   connect (&m_config, &Configuration::enumerating_audio_devices, [this] () {
                                                                    showStatusMessage (tr ("Enumerating audio devices"));
                                                                  });
@@ -6830,6 +6833,8 @@ void MainWindow::band_activity_cleared ()
   m_externalDecodeActions.clear ();
   m_externalDecodeLines.clear ();
   m_externalHistoryLines.clear ();
+  m_externalLoggedLines.clear ();
+  ++m_externalDecodeGeneration;
   m_messageClient->decodes_cleared ();
   QFile f(m_config.temp_dir ().absoluteFilePath ("decoded.txt"));
   if(f.exists()) f.remove();
@@ -10793,12 +10798,15 @@ void MainWindow::on_actionFST4W_triggered()
 
 void MainWindow::on_actionFT4_triggered()
 {
-  QTimer::singleShot (50, [=] {
-    ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
-    ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
-    on_sbSubmode_valueChanged(ui->sbSubmode->value());
-    ui->cbHoldTxFreq->setChecked (HoldTxFreqStatus);
-  });
+  if (!m_externalModeSwitch)
+    {
+      QTimer::singleShot (50, [=] {
+        ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
+        ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
+        on_sbSubmode_valueChanged(ui->sbSubmode->value());
+        ui->cbHoldTxFreq->setChecked (HoldTxFreqStatus);
+      });
+    }
   m_mode="FT4";
   if(m_specOp==SpecOp::HOUND) {
     m_config.setSpecial_None();
@@ -10820,7 +10828,7 @@ void MainWindow::on_actionFT4_triggered()
   m_wideGraph->setMode(m_mode);
   m_send_RR73=true;
   VHF_features_enabled(bVHF);
-  ui->cbAutoSeq->setChecked(true);
+  if (!m_externalModeSwitch) ui->cbAutoSeq->setChecked(true);
   m_fastGraph->hide();
   m_wideGraph->show();
   ui->rh_decodes_headings_label->setText("  UTC   dB   DT Freq    " + tr ("Message"));
@@ -10847,13 +10855,16 @@ void MainWindow::on_actionFT4_triggered()
 
 void MainWindow::on_actionFT8_triggered()
 {
-  QTimer::singleShot (50, [=] {
-    if(m_specOp!=SpecOp::FOX) ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
-    if(m_specOp==SpecOp::FOX && !m_config.superFox()) ui->TxFreqSpinBox->setValue(m_TxFreqFox);
-    if(SpecOp::HOUND == m_specOp && m_config.superFox()) clearDX();
-    on_sbSubmode_valueChanged(ui->sbSubmode->value());
-    ui->cbHoldTxFreq->setChecked (HoldTxFreqStatus);
-  });
+  if (!m_externalModeSwitch)
+    {
+      QTimer::singleShot (50, [=] {
+        if(m_specOp!=SpecOp::FOX) ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
+        if(m_specOp==SpecOp::FOX && !m_config.superFox()) ui->TxFreqSpinBox->setValue(m_TxFreqFox);
+        if(SpecOp::HOUND == m_specOp && m_config.superFox()) clearDX();
+        on_sbSubmode_valueChanged(ui->sbSubmode->value());
+        ui->cbHoldTxFreq->setChecked (HoldTxFreqStatus);
+      });
+    }
   m_mode="FT8";
   bool bVHF=m_config.enable_VHF_features();
   m_bFast9=false;
@@ -10868,7 +10879,7 @@ void MainWindow::on_actionFT8_triggered()
   ui->actionFT8->setChecked(true);     //???
   m_wideGraph->setMode(m_mode);
   VHF_features_enabled(bVHF);
-  ui->cbAutoSeq->setChecked(true);
+  if (!m_externalModeSwitch) ui->cbAutoSeq->setChecked(true);
   m_TRperiod=15.0;
   ui->sbFtol->setValue (m_settings->value ("Ftol_SF", 50).toInt()); // restore last used Ftol parameter
   m_fastGraph->hide();
@@ -12847,7 +12858,7 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
                                  , quint32 delta_frequency, QString const& mode_marker
                                  , QString const& message, bool low_confidence)
 {
-  auto acknowledge = [this, &action_id, dial_frequency, &protocol_mode]
+  auto acknowledge = [this, action_id, dial_frequency, protocol_mode]
     (bool accepted, QString const& reason, QString const& canonical_line = QString {}
      , bool displayed = false, bool logged = false)
     {
@@ -12859,6 +12870,12 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
     {
       acknowledge (false, reason);
     };
+  auto passive_receive_state = [this] {
+    return !m_auto && !ui->autoButton->isChecked () && !m_transmitting
+      && !m_tune && !m_tx_when_ready && !m_bFastMode && !m_diskData
+      && !m_rigState.ptt () && !m_standardCallerQueue.hasActiveCaller ()
+      && SpecOp::NONE == m_specOp;
+  };
 
   auto const now = QDateTime::currentDateTimeUtc ();
   for (auto it = m_externalDecodeActions.begin (); it != m_externalDecodeActions.end ();)
@@ -12875,6 +12892,8 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
   static QRegularExpression const action_id_re {
     R"(^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$)"};
   static QRegularExpression const control_character_re {R"([\x00-\x1f\x7f])"};
+  static QRegularExpression const plain_cq_re {
+    R"(^(?:CQ|QRZ) [A-Z0-9/]+(?: [A-R]{2}[0-9]{2}(?:[A-X]{2})?)?$)"};
   if (!action_id_re.match (action_id).hasMatch ())
     {
       reject ("invalid action id");
@@ -12887,6 +12906,12 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
     }
   // Every syntactically valid action is one-shot, including rejected ones.
   m_externalDecodeActions.insert (action_id, now.addSecs (300));
+
+  if (m_externalDecodePending)
+    {
+      reject ("another external decode is being prepared");
+      return;
+    }
 
   if (!m_config.accept_external_decodes ())
     {
@@ -12910,9 +12935,9 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
       reject ("mode marker does not match protocol mode");
       return;
     }
-  if (m_mode != protocol_mode || m_freqNominal != dial_frequency)
+  if (m_freqNominal != dial_frequency)
     {
-      reject ("current WSJT-X mode or dial frequency does not match");
+      reject ("current WSJT-X dial frequency does not match");
       return;
     }
   if (SpecOp::NONE != m_specOp)
@@ -12920,9 +12945,7 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
       reject ("external decodes are disabled in special operating modes");
       return;
     }
-  if (m_auto || ui->autoButton->isChecked () || m_transmitting
-      || m_tune || m_tx_when_ready || m_bFastMode || m_diskData
-      || m_rigState.ptt () || m_standardCallerQueue.hasActiveCaller ())
+  if (!passive_receive_state ())
     {
       reject ("WSJT-X must be passive with TX disabled");
       return;
@@ -12951,8 +12974,7 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
   auto const text = message.trimmed ();
   if (text != message || text != text.toUpper () || text.size () > 37
       || text.contains (control_character_re)
-      || !(text.startsWith ("CQ ") || text.startsWith ("QRZ "))
-      || text.contains (QRegularExpression {R"(^CQ\s+[0-9]{3}\s)"}))
+      || !plain_cq_re.match (text).hasMatch ())
     {
       reject ("only a plain CQ or QRZ decode can be inserted");
       return;
@@ -12969,24 +12991,97 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
       return;
     }
 
-  QTextCursor start {ui->decodedTextBrowser->document ()};
-  start.movePosition (QTextCursor::End);
-  auto const already_displayed = !ui->decodedTextBrowser->document ()
-    ->find (canonical_line, start, QTextDocument::FindBackward).isNull ();
-  if (!already_displayed)
+  QTextCursor existing_start {ui->decodedTextBrowser->document ()};
+  existing_start.movePosition (QTextCursor::End);
+  if (!ui->decodedTextBrowser->document ()
+      ->find (canonical_line, existing_start, QTextDocument::FindBackward).isNull ())
     {
-      ui->decodedTextBrowser->displayDecodedText (
-        decoded, m_config.my_callsign (), protocol_mode, m_config.DXCC ()
-        , m_logBook, m_config.bands ()->find (dial_frequency), m_config.ppfx ());
+      reject ("canonical decode already exists in Band Activity");
+      return;
     }
-  auto const logged = already_displayed || write_all_impl (
-    "Rx", canonical_line, slot_time, dial_frequency, protocol_mode);
-  m_externalDecodeLines.insert (
-    canonical_line, ExternalDecodeRecord {now.addSecs (300), dial_frequency, protocol_mode});
-  m_externalHistoryLines.insert (canonical_line);
-  qInfo () << "accepted passive external decode" << action_id << source
-           << canonical_line << "low confidence:" << low_confidence;
-  acknowledge (true, QString {}, canonical_line, true, logged);
+
+  m_externalDecodePending = true;
+  auto const generation = m_externalDecodeGeneration;
+  auto complete = [=] {
+    m_externalDecodePending = false;
+    auto const completed_at = QDateTime::currentDateTimeUtc ();
+    auto const completed_slot_time = QDateTime::fromMSecsSinceEpoch (
+      static_cast<qint64> (slot_epoch_ms), Qt::UTC);
+    auto const completed_age_ms = completed_slot_time.msecsTo (completed_at);
+    auto const completed_maximum_age_ms = protocol_mode == "FT8" ? 30000 : 15000;
+    if (generation != m_externalDecodeGeneration)
+      {
+        acknowledge (false, "Band Activity was cleared during preparation");
+        return;
+      }
+    if (!m_config.accept_external_decodes ()
+        || m_mode != protocol_mode || m_freqNominal != dial_frequency
+        || ui->RxFreqSpinBox->value () != static_cast<int> (delta_frequency)
+        || !passive_receive_state ()
+        || !completed_slot_time.isValid () || completed_age_ms < -2000
+        || completed_age_ms > completed_maximum_age_ms)
+      {
+        acknowledge (false, "WSJT-X did not converge to a passive matching receive state");
+        return;
+      }
+
+    DecodedText completed_decode {canonical_line};
+    QTextCursor start {ui->decodedTextBrowser->document ()};
+    start.movePosition (QTextCursor::End);
+    if (!ui->decodedTextBrowser->document ()
+        ->find (canonical_line, start, QTextDocument::FindBackward).isNull ())
+      {
+        acknowledge (false, "canonical decode appeared during preparation");
+        return;
+      }
+    ui->decodedTextBrowser->displayDecodedText (
+      completed_decode, m_config.my_callsign (), protocol_mode, m_config.DXCC ()
+      , m_logBook, m_config.bands ()->find (dial_frequency), m_config.ppfx ());
+    auto logged = m_externalLoggedLines.contains (canonical_line);
+    if (!logged)
+      {
+        logged = write_all_impl (
+          "Rx", canonical_line, completed_slot_time, dial_frequency, protocol_mode);
+        if (logged) m_externalLoggedLines.insert (canonical_line);
+      }
+    m_externalDecodeLines.insert (
+      canonical_line, ExternalDecodeRecord {completed_at.addSecs (5), dial_frequency, protocol_mode});
+    m_externalHistoryLines.insert (canonical_line);
+    qInfo () << "accepted passive external decode" << action_id << source
+             << canonical_line << "low confidence:" << low_confidence;
+    acknowledge (true, QString {}, canonical_line, true, logged);
+  };
+
+  auto apply_receive_offset = [=] {
+    if (generation == m_externalDecodeGeneration
+        && m_mode == protocol_mode && m_freqNominal == dial_frequency
+        && passive_receive_state ())
+      {
+        ui->RxFreqSpinBox->setValue (static_cast<int> (delta_frequency));
+      }
+    else
+      {
+        m_externalDecodePending = false;
+        acknowledge (false, "WSJT-X left passive matching state before receive setup");
+        return;
+      }
+    QTimer::singleShot (75, this, complete);
+  };
+  if (m_mode != protocol_mode)
+    {
+      auto const was_keeping_frequency = keep_frequency;
+      keep_frequency = true;
+      m_externalModeSwitch = true;
+      set_mode (protocol_mode);
+      m_externalModeSwitch = false;
+      keep_frequency = was_keeping_frequency;
+      QTimer::singleShot (0, this, apply_receive_offset);
+    }
+  else
+    {
+      ui->RxFreqSpinBox->setValue (static_cast<int> (delta_frequency));
+      QTimer::singleShot (25, this, complete);
+    }
 }
 
 // Takes a decoded CQ line and sets it up for reply
@@ -13038,10 +13133,22 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
           if (it.value ().expires < now) it = m_externalDecodeLines.erase (it);
           else ++it;
         }
+      // An injected row stays externally classified for as long as it remains
+      // in Band Activity.  The live record below is deliberately one-shot,
+      // but consuming or expiring it must never let a later Reply fall through
+      // to the native Quick Call path.
+      auto const external_decode = m_externalHistoryLines.contains (matched_line);
+      auto const has_live_external_record = m_externalDecodeLines.contains (matched_line);
       auto const external_record = m_externalDecodeLines.value (matched_line);
-      auto const external_decode = external_record.expires.isValid ();
+      if (!external_decode && !m_config.accept_udp_requests ())
+        {
+          m_bDoubleClicked = false;
+          qDebug () << "native Reply ignored because UDP requests are disabled:" << matched_line;
+          return;
+        }
       if (external_decode
-          && (!trusted_unicast || modifiers != 0
+          && (!has_live_external_record
+              || !trusted_unicast || modifiers != 0
               || !m_config.accept_external_decodes ()
               || external_record.expires < now
               || external_record.dial_frequency != m_freqNominal
@@ -15012,8 +15119,19 @@ bool MainWindow::write_all_impl (QString const& txRx, QString const& message
         << endl
 #endif
       ;
+    out.flush ();
+    auto write_succeeded = QTextStream::Ok == out.status ()
+      && QFileDevice::NoError == f.error ();
     f.close();
-    return true;
+    write_succeeded = write_succeeded && QFileDevice::NoError == f.error ();
+    if (!write_succeeded)
+      {
+        auto const& message2 = tr ("Cannot append to \"%1\": %2")
+          .arg (f.fileName ()).arg (f.errorString ());
+        QTimer::singleShot (0, [=] {
+          MessageBox::warning_message (this, tr ("Log File Error"), message2); });
+      }
+    return write_succeeded;
   } else {
     auto const& message2 = tr ("Cannot open \"%1\" for append: %2")
         .arg (f.fileName ()).arg (f.errorString ());
