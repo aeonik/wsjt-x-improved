@@ -12856,15 +12856,18 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
                                  , Frequency dial_frequency, QString const& protocol_mode
                                  , quint64 slot_epoch_ms, qint32 snr, double delta_time
                                  , quint32 delta_frequency, QString const& mode_marker
-                                 , QString const& message, bool low_confidence)
+                                 , QString const& message, bool low_confidence
+                                 , bool quick_call_requested)
 {
-  auto acknowledge = [this, action_id, dial_frequency, protocol_mode]
+  auto acknowledge = [this, action_id, dial_frequency, protocol_mode
+                      , quick_call_requested]
     (bool accepted, QString const& reason, QString const& canonical_line = QString {}
      , bool displayed = false, bool logged = false)
     {
       m_messageClient->external_decode_ack (
         action_id, accepted, reason, dial_frequency, protocol_mode
-        , canonical_line, displayed, logged);
+        , canonical_line, displayed, logged
+        , accepted && quick_call_requested);
     };
   auto reject = [&acknowledge] (QString const& reason)
     {
@@ -12916,6 +12919,12 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
   if (!m_config.accept_external_decodes ())
     {
       reject ("trusted external decodes are disabled");
+      return;
+    }
+  if (quick_call_requested
+      && (!m_config.external_decode_quick_call () || !m_config.quick_call ()))
+    {
+      reject ("trusted external Quick Call is disabled");
       return;
     }
   if (source.isEmpty () || source.size () > 128
@@ -13015,6 +13024,9 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
         return;
       }
     if (!m_config.accept_external_decodes ()
+        || (quick_call_requested
+            && (!m_config.external_decode_quick_call ()
+                || !m_config.quick_call ()))
         || m_mode != protocol_mode || m_freqNominal != dial_frequency
         || ui->RxFreqSpinBox->value () != static_cast<int> (delta_frequency)
         || !passive_receive_state ()
@@ -13045,10 +13057,15 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
         if (logged) m_externalLoggedLines.insert (canonical_line);
       }
     m_externalDecodeLines.insert (
-      canonical_line, ExternalDecodeRecord {completed_at.addSecs (5), dial_frequency, protocol_mode});
+      canonical_line, ExternalDecodeRecord {
+        completed_at.addSecs (5), dial_frequency, protocol_mode, action_id
+        , quick_call_requested});
     m_externalHistoryLines.insert (canonical_line);
     qInfo () << "accepted passive external decode" << action_id << source
              << canonical_line << "low confidence:" << low_confidence;
+    // Publish the converged receive state before acknowledging it.  The
+    // sender still validates the Ack and retained Status independently.
+    statusUpdate ();
     acknowledge (true, QString {}, canonical_line, true, logged);
   };
 
@@ -13087,7 +13104,8 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
 // Takes a decoded CQ line and sets it up for reply
 void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 delta_frequency
                             , QString const& mode, QString const& message_text
-                            , bool /*low_confidence*/, quint8 modifiers, bool trusted_unicast)
+                            , bool /*low_confidence*/, quint8 modifiers, bool trusted_unicast
+                            , QString const& external_action_id, bool external_quick_call)
 {
   QString format_string {"%1 %2 %3 %4 %5 %6"};
   auto const& time_string = time.toString ("~" == mode || "&" == mode || "+" == mode
@@ -13140,6 +13158,9 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
       auto const external_decode = m_externalHistoryLines.contains (matched_line);
       auto const has_live_external_record = m_externalDecodeLines.contains (matched_line);
       auto const external_record = m_externalDecodeLines.value (matched_line);
+      auto const allow_external_quick_call =
+        external_decode && external_record.quick_call_requested
+        && m_config.external_decode_quick_call () && m_config.quick_call ();
       if (!external_decode && !m_config.accept_udp_requests ())
         {
           m_bDoubleClicked = false;
@@ -13149,7 +13170,14 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
       if (external_decode
           && (!has_live_external_record
               || !trusted_unicast || modifiers != 0
+              || (external_action_id.isEmpty ()
+                  ? external_record.quick_call_requested
+                  : external_record.action_id != external_action_id)
+              || external_record.quick_call_requested != external_quick_call
               || !m_config.accept_external_decodes ()
+              || (external_record.quick_call_requested
+                  && (!m_config.external_decode_quick_call ()
+                      || !m_config.quick_call ()))
               || external_record.expires < now
               || external_record.dial_frequency != m_freqNominal
               || external_record.mode != m_mode
@@ -13184,11 +13212,12 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
       }
       DecodedText message {message_line};
       Qt::KeyboardModifiers kbmod {modifiers << 24};
-      processMessage (message, kbmod, !external_decode);
+      processMessage (message, kbmod, !external_decode || allow_external_quick_call);
       if (external_decode)
         {
-          // A selected external row may prepare fields and standard messages,
-          // but it must never inherit Quick Call or another auto-enable path.
+          // External Quick Call is a separate, default-off local opt-in. Even
+          // when enabled it uses processMessage's normal Quick Call path,
+          // sequencing, watchdogs, and auto_tx_mode rather than touching PTT.
           m_bDoubleClicked = false;
         }
       tx_watchdog (false);

@@ -923,6 +923,7 @@ private:
   bool broadcast_to_n1mm_;
   bool accept_udp_requests_;
   bool accept_external_decodes_;
+  bool external_decode_quick_call_;
   bool udpWindowToFront_;
   bool udpWindowRestore_;
   DataMode data_mode_;
@@ -1077,6 +1078,7 @@ QStringList Configuration::udp_interface_names () const {return m_->udp_interfac
 int Configuration::udp_TTL () const {return m_->udp_TTL_;}
 bool Configuration::accept_udp_requests () const {return m_->accept_udp_requests_;}
 bool Configuration::accept_external_decodes () const {return m_->accept_external_decodes_;}
+bool Configuration::external_decode_quick_call () const {return m_->external_decode_quick_call_;}
 QString Configuration::n1mm_server_name () const {return m_->n1mm_server_name_;}
 auto Configuration::n1mm_server_port () const -> port_type {return m_->n1mm_server_port_;}
 bool Configuration::broadcast_to_n1mm () const {return m_->broadcast_to_n1mm_;}
@@ -2110,6 +2112,7 @@ void Configuration::impl::initialize_models ()
   ui_->udp_TTL_spin_box->setValue (udp_TTL_);
   ui_->accept_udp_requests_check_box->setChecked (accept_udp_requests_);
   ui_->accept_external_decodes_check_box->setChecked (accept_external_decodes_);
+  ui_->external_decode_quick_call_check_box->setChecked (external_decode_quick_call_);
   ui_->n1mm_server_name_line_edit->setText (n1mm_server_name_);
   ui_->n1mm_server_port_spin_box->setValue (n1mm_server_port_);
   ui_->enable_n1mm_broadcast_check_box->setChecked (broadcast_to_n1mm_);
@@ -2505,6 +2508,7 @@ void Configuration::impl::read_settings ()
   broadcast_to_n1mm_ = settings_->value ("BroadcastToN1MM", false).toBool ();
   accept_udp_requests_ = settings_->value ("AcceptUDPRequests", false).toBool ();
   accept_external_decodes_ = settings_->value ("AcceptExternalDecodes", false).toBool ();
+  external_decode_quick_call_ = settings_->value ("ExternalDecodeQuickCall", false).toBool ();
   udpWindowToFront_ = settings_->value ("udpWindowToFront",false).toBool ();
   udpWindowRestore_ = settings_->value ("udpWindowRestore",false).toBool ();
   calibration_.intercept = settings_->value ("CalibrationIntercept", 0.).toDouble ();
@@ -2754,6 +2758,7 @@ void Configuration::impl::write_settings ()
   settings_->setValue ("BroadcastToN1MM", broadcast_to_n1mm_);
   settings_->setValue ("AcceptUDPRequests", accept_udp_requests_);
   settings_->setValue ("AcceptExternalDecodes", accept_external_decodes_);
+  settings_->setValue ("ExternalDecodeQuickCall", external_decode_quick_call_);
   settings_->setValue ("udpWindowToFront", udpWindowToFront_);
   settings_->setValue ("udpWindowRestore", udpWindowRestore_);
   settings_->setValue ("CalibrationIntercept", calibration_.intercept);
@@ -3334,6 +3339,9 @@ void Configuration::impl::accept ()
       accept_external_decodes_ = ui_->accept_external_decodes_check_box->isChecked ();
       Q_EMIT self_->accept_external_decodes_changed (accept_external_decodes_);
     }
+
+  external_decode_quick_call_ =
+    ui_->external_decode_quick_call_check_box->isChecked ();
 
   n1mm_server_name_ = ui_->n1mm_server_name_line_edit->text ();
   n1mm_server_port_ = ui_->n1mm_server_port_spin_box->value ();

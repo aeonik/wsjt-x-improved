@@ -280,6 +280,10 @@ void MessageClient::impl::parse_message (QByteArray const& msg
                 quint8 modifiers {0};
                 in >> time >> snr >> delta_time >> delta_frequency >> mode >> message
                    >> low_confidence >> modifiers;
+                QByteArray external_action_id;
+                bool external_quick_call {false};
+                if (!in.atEnd ()) in >> external_action_id;
+                if (!in.atEnd ()) in >> external_quick_call;
                 TRACE_UDP ("Reply: time:" << time << "snr:" << snr << "dt:" << delta_time << "df:" << delta_frequency << "mode:" << mode << "message:" << message << "low confidence:" << low_confidence << "modifiers: 0x"
 #if QT_VERSION >= QT_VERSION_CHECK (5, 15, 0)
                            << Qt::hex
@@ -292,7 +296,9 @@ void MessageClient::impl::parse_message (QByteArray const& msg
                     auto const trusted_unicast = trusted_local_peer;
                     Q_EMIT self_->reply (time, snr, delta_time, delta_frequency
                                          , QString::fromUtf8 (mode), QString::fromUtf8 (message)
-                                         , low_confidence, modifiers, trusted_unicast);
+                                         , low_confidence, modifiers, trusted_unicast
+                                         , QString::fromUtf8 (external_action_id)
+                                         , external_quick_call);
                   }
               }
               break;
@@ -449,6 +455,8 @@ void MessageClient::impl::parse_message (QByteArray const& msg
                 in >> action_id >> source >> dial_frequency >> protocol_mode
                    >> slot_epoch_ms >> snr >> delta_time >> delta_frequency
                    >> mode_marker >> message >> low_confidence;
+                bool quick_call_requested {false};
+                if (!in.atEnd ()) in >> quick_call_requested;
                 TRACE_UDP ("ExternalDecode action:" << action_id
                            << "source:" << source << "dial:" << dial_frequency
                            << "mode:" << protocol_mode << "slot ms:" << slot_epoch_ms
@@ -461,7 +469,8 @@ void MessageClient::impl::parse_message (QByteArray const& msg
                       QString::fromUtf8 (action_id), QString::fromUtf8 (source)
                       , dial_frequency, QString::fromUtf8 (protocol_mode), slot_epoch_ms
                       , snr, delta_time, delta_frequency, QString::fromUtf8 (mode_marker)
-                      , QString::fromUtf8 (message), low_confidence);
+                      , QString::fromUtf8 (message), low_confidence
+                      , quick_call_requested);
                   }
               }
               break;
@@ -746,14 +755,16 @@ void MessageClient::logged_ADIF (QByteArray const& ADIF_record)
 void MessageClient::external_decode_ack (QString const& action_id, bool accepted
                                          , QString const& reason, Frequency dial_frequency
                                          , QString const& protocol_mode, QString const& canonical_line
-                                         , bool displayed, bool logged)
+                                         , bool displayed, bool logged
+                                         , bool quick_call_authorized)
 {
   if (m_->server_port_ && !m_->server_.isNull ())
     {
       QByteArray message;
       NetworkMessage::Builder out {&message, NetworkMessage::ExternalDecodeAck, m_->id_, m_->schema_};
       out << action_id.toUtf8 () << accepted << reason.toUtf8 () << dial_frequency
-          << protocol_mode.toUtf8 () << canonical_line.toUtf8 () << displayed << logged;
+          << protocol_mode.toUtf8 () << canonical_line.toUtf8 () << displayed << logged
+          << quick_call_authorized;
       m_->send_message (out, message, true, true);
     }
 }

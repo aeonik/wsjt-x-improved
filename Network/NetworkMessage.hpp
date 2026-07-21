@@ -263,6 +263,8 @@
  *                         Message                utf8
  *                         Low confidence         bool
  *                         Modifiers              quint8
+ *                         External Action Id     utf8
+ *                         External Quick Call    bool
  *
  *      In order for a server  to provide a useful cooperative service
  *      to WSJT-X it  is possible for it to initiate  a QSO by sending
@@ -291,6 +293,11 @@
  *          META            0x10  Windows key on MS Windows
  *          KEYPAD          0x20  Keypad or arrows
  *          Group switch    0x40  X11 only
+ *
+ *      External Action Id and External Quick Call are optional trailing
+ *      fields used only to bind a Reply to an accepted ExternalDecode.
+ *      They default to empty and false when absent, preserving the standard
+ *      passive Reply behavior for existing peers.
  *
  *
  * QSO Logged    Out       5                      quint32
@@ -543,6 +550,7 @@
  *                         Mode Marker            utf8
  *                         Message                utf8
  *                         Low Confidence         bool
+ *                         Quick Call Requested   bool
  *
  *      A configured loopback UDP server may offer one selected FT8 or FT4
  *      decode for passive insertion into Band Activity and ALL.TXT. WSJT-X
@@ -550,8 +558,10 @@
  *      the target Id and sender endpoint match exactly, the current dial
  *      already matches, and transmit state is inactive. It may switch between
  *      FT8 and FT4 and set the selected receive offset while preserving the
- *      dial, AutoSeq, and Tx offset. This request never enables transmission,
- *      reports the decode, or starts auto-sequencing.
+ *      dial, AutoSeq, and Tx offset. Quick Call Requested is a one-shot action
+ *      request that defaults false when absent. It is accepted only when the
+ *      separate external Quick Call capability is enabled; the later Reply
+ *      must repeat the exact Action Id and requested action.
  *
  * ExternalDecodeAck Out  18                     quint32
  *                         Id (unique key)        utf8
@@ -563,9 +573,12 @@
  *                         Canonical Line         utf8
  *                         Displayed              bool
  *                         Logged                 bool
+ *                         Quick Call Authorized  bool
  *
  *      Acknowledges one ExternalDecode. Canonical Line is the exact fixed-
  *      column row registered in Band Activity and is empty on rejection.
+ *      Quick Call Authorized is true only for an accepted, explicitly
+ *      requested action that passed the receiver-side capability gate.
  */
 
 #include <QDataStream>

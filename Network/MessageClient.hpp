@@ -90,7 +90,8 @@ public:
   Q_SLOT void external_decode_ack (QString const& action_id, bool accepted
                                    , QString const& reason, Frequency dial_frequency
                                    , QString const& protocol_mode, QString const& canonical_line
-                                   , bool displayed, bool logged);
+                                   , bool displayed, bool logged
+                                   , bool quick_call_authorized);
 
   // this signal is emitted if the server has requested a decode
   // window clear action
@@ -100,7 +101,8 @@ public:
   // reply supported is reply to a prior CQ or QRZ message
   Q_SIGNAL void reply (QTime, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode
                        , QString const& message_text, bool low_confidence, quint8 modifiers
-                       , bool trusted_unicast);
+                       , bool trusted_unicast, QString const& external_action_id
+                       , bool external_quick_call);
 
   // this signal is emitted if the server has requested this client to
   // close down gracefully
@@ -142,7 +144,8 @@ public:
                                  , Frequency dial_frequency, QString const& protocol_mode
                                  , quint64 slot_epoch_ms, qint32 snr, double delta_time
                                  , quint32 delta_frequency, QString const& mode_marker
-                                 , QString const& message, bool low_confidence);
+                                 , QString const& message, bool low_confidence
+                                 , bool quick_call_requested);
 
   // this signal is emitted when network errors occur or if a host
   // lookup fails

@@ -886,14 +886,19 @@ private:
   {
     ExternalDecodeRecord () = default;
     ExternalDecodeRecord (QDateTime const& expires_, Frequency dial_frequency_
-                          , QString const& mode_)
+                          , QString const& mode_, QString const& action_id_
+                          , bool quick_call_requested_)
       : expires {expires_}
       , dial_frequency {dial_frequency_}
       , mode {mode_}
+      , action_id {action_id_}
+      , quick_call_requested {quick_call_requested_}
     {}
     QDateTime expires;
     Frequency dial_frequency {0};
     QString mode;
+    QString action_id;
+    bool quick_call_requested {false};
   };
   QHash<QString, QDateTime> m_externalDecodeActions;
   QHash<QString, ExternalDecodeRecord> m_externalDecodeLines;
@@ -928,12 +933,13 @@ private:
   void transmitDisplay (bool);
   void processMessage(DecodedText const& message, Qt::KeyboardModifiers = Qt::NoModifier
                       , bool allow_auto_enable = true);
-  void replyToCQ (QTime, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode, QString const& message_text, bool low_confidence, quint8 modifiers, bool trusted_unicast);
+  void replyToCQ (QTime, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode, QString const& message_text, bool low_confidence, quint8 modifiers, bool trusted_unicast, QString const& external_action_id, bool external_quick_call);
   void externalDecode (QString const& action_id, QString const& source
                        , Frequency dial_frequency, QString const& protocol_mode
                        , quint64 slot_epoch_ms, qint32 snr, double delta_time
                        , quint32 delta_frequency, QString const& mode_marker
-                       , QString const& message, bool low_confidence);
+                       , QString const& message, bool low_confidence
+                       , bool quick_call_requested);
   void locationChange(QString const& location);
   void replayDecodes ();
   void postDecode (bool is_new, QString const& message);

@@ -2339,10 +2339,20 @@ comments field.</string>
             <item>
              <widget class="QCheckBox" name="accept_external_decodes_check_box">
               <property name="toolTip">
-               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Allow the configured local UDP server to prepare one selected FT8 or FT4 CQ/QRZ in passive receive state and insert it into Band Activity and ALL.TXT. The peer, radio state, and dial frequency must match; this option never enables transmission or other UDP requests.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Allow the configured local UDP server to prepare one selected FT8 or FT4 CQ/QRZ in passive receive state and insert it into Band Activity and ALL.TXT. The peer, radio state, and dial frequency must match; this option by itself never enables transmission or other UDP requests.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
               </property>
               <property name="text">
                <string>Accept trusted external decodes (local only)</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QCheckBox" name="external_decode_quick_call_check_box">
+              <property name="toolTip">
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Explicitly allow a one-shot trusted external CQ/QRZ Reply to use WSJT-X Quick Call. When Quick Call is enabled, the operator's roster click can turn on Enable Tx for the next normal sequence. This remains subject to WSJT-X sequencing, watchdogs, and transmit interlocks; it never starts Tune or bypasses normal PTT control. Accept trusted external decodes must also be enabled.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+              </property>
+              <property name="text">
+               <string>Allow trusted external replies to use Quick Call</string>
               </property>
              </widget>
             </item>
@@ -4675,6 +4685,7 @@ Right click for insert and delete options.</string>
   <tabstop>udp_TTL_spin_box</tabstop>
   <tabstop>accept_udp_requests_check_box</tabstop>
   <tabstop>accept_external_decodes_check_box</tabstop>
+  <tabstop>external_decode_quick_call_check_box</tabstop>
   <tabstop>udpWindowToFront</tabstop>
   <tabstop>udpWindowRestore</tabstop>
   <tabstop>enable_n1mm_broadcast_check_box</tabstop>
