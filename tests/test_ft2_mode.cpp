@@ -70,6 +70,25 @@ private Q_SLOTS:
     };
     QCOMPARE (actual, expected);
   }
+
+  void missingSavedFt2RowsUseSameBandDefault ()
+  {
+    Bands bands;
+    FrequencyList_v2_101 frequencies {&bands};
+
+    // Reproduce a profile saved before FT2 existed: filtering the saved
+    // table cannot select a row, but the compiled defaults remain available.
+    frequencies.frequency_list (FrequencyList_v2_101::FrequencyItems {});
+    frequencies.filter (IARURegions::R2, Modes::FT2, true);
+    QCOMPARE (frequencies.rowCount (), 0);
+    QCOMPARE (frequencies.best_working_frequency (14074000), -1);
+    QCOMPARE (frequencies.default_working_frequency (
+                14074000, IARURegions::R2, Modes::FT2), quint64 {14084000});
+    QCOMPARE (frequencies.default_working_frequency (
+                7074000, IARURegions::R2, Modes::FT2), quint64 {7052000});
+    QCOMPARE (frequencies.default_working_frequency (
+                12345, IARURegions::R2, Modes::FT2), quint64 {0});
+  }
 };
 
 QTEST_GUILESS_MAIN (TestFt2Mode)

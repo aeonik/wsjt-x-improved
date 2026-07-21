@@ -576,6 +576,39 @@ int FrequencyList_v2_101::best_working_frequency (Frequency f) const
   return result;
 }
 
+auto FrequencyList_v2_101::default_working_frequency (Frequency f, Region region,
+                                                       Mode mode) const -> Frequency
+{
+  Frequency result {};
+  auto const& target_band = m_->bands_->find (f);
+  if (!target_band.isEmpty ())
+    {
+      Radio::FrequencyDelta delta {std::numeric_limits<Radio::FrequencyDelta>::max ()};
+      for (auto const& item : default_frequency_list)
+        {
+          bool const region_matches = IARURegions::ALL == region
+            || IARURegions::ALL == item.region_ || region == item.region_;
+          bool const mode_matches = mode == item.mode_
+            || (Modes::ALL == item.mode_ && Modes::FreqCal != mode);
+          if (region_matches && mode_matches
+              && m_->bands_->find (item.frequency_) == target_band)
+            {
+              if (item.preferred_)
+                {
+                  return item.frequency_;
+                }
+              Radio::FrequencyDelta const new_delta = f - item.frequency_;
+              if (std::abs (new_delta) < std::abs (delta))
+                {
+                  delta = new_delta;
+                  result = item.frequency_;
+                }
+            }
+        }
+    }
+  return result;
+}
+
 int FrequencyList_v2_101::best_working_frequency (QString const& target_band) const
 {
   int result {-1};

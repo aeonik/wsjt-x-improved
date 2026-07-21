@@ -126,6 +126,10 @@ public:
   // in the list.
   int best_working_frequency (Frequency) const;
 
+  // Find the compiled default working frequency for the same band.
+  // Returns zero if that mode has no default in the band.
+  Frequency default_working_frequency (Frequency, Region, Mode) const;
+
   // Find the row  of the nearest best working frequency  given a band
   // name. Returns -1 if no suitable working frequency is found in the
   // list.

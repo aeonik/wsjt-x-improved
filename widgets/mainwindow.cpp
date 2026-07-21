@@ -11607,6 +11607,16 @@ void MainWindow::switch_mode (Mode mode)
       ui->bandComboBox->setCurrentIndex (row);
     if (row >= 0 ) {
       on_bandComboBox_activated (row);
+    } else if (Modes::FT2 == mode) {
+      // Profiles saved before FT2 have no FT2 rows. Use the compiled
+      // same-band default without rewriting the operator's custom list.
+      auto const frequency = m_config.frequencies ()->default_working_frequency (
+            m_freqNominal, m_config.region (), mode);
+      if (frequency) {
+        m_bandEdited = true;
+        band_changed (frequency);
+        m_wideGraph->setRxBand (m_config.bands ()->find (frequency));
+      }
     }
   }
   ui->rptSpinBox->setSingleStep(1);
