@@ -35,6 +35,7 @@
 #include "Radio.hpp"
 #include "models/Modes.hpp"
 #include "models/FrequencyList.hpp"
+#include "models/StandardCallerQueueModel.hpp"
 #include "Configuration.hpp"
 #include "WSPR/WSPRBandHopping.hpp"
 #include "Transceiver/Transceiver.hpp"
@@ -74,6 +75,7 @@ namespace Ui {
 }
 
 class QProcessEnvironment;
+class QPoint;
 class QSharedMemory;
 class QSplashScreen;
 class QSettings;
@@ -347,6 +349,10 @@ private slots:
   void on_cbMenus_toggled(bool b);
   void on_cbCQonly_toggled(bool b);
   void on_cbAutoSeq_toggled(bool b);
+  void on_cbQueueReplies_toggled(bool enabled);
+  void on_pauseCallerQueueButton_toggled(bool paused);
+  void on_clearCallerQueueButton_clicked();
+  void on_abortCallerQueueButton_clicked();
   void networkError (QString const&);
   void on_ClrAvgButton_clicked();
   void on_actionWSPR_triggered();
@@ -458,6 +464,7 @@ private:
 
   Configuration m_config;
   LogBook m_logBook;            // must be after Configuration construction
+  StandardCallerQueueModel m_standardCallerQueue;
   Cloudlog m_cloudlog;
   WSPRBandHopping m_WSPR_band_hopping;
   bool m_WSPR_tx_next;
@@ -645,8 +652,16 @@ private:
   bool    m_bOK_to_chk=false;
   bool    m_bSentReport=false;
   bool    m_discard_decoded_hounds_this_cycle=false;     // if something changes, like frequency, discard decoded messages that may be in-flight.
+  bool    m_standardQueueAdvancePending=false;
+  bool    m_standardQueueWaitingForLog=false;
+  bool    m_standardQueueActivating=false;
+  bool    m_standardQueueStarted=false;
+  bool    m_standardQueueResponseThisPeriod=false;
+  bool    m_standardQueueFailureCheckPending=false;
+  qint32  m_standardQueueReportTransmissions=0;
+  QString m_standardQueueDeferredActivation;
 
-  SpecOp  m_specOp;
+  SpecOp  m_specOp {SpecOp::NONE};
 
   enum
     {
@@ -834,6 +849,8 @@ private:
   QDateTime m_dateTimeRcvdRR73;
   QDateTime m_dateTimeBestSP;
   QDateTime m_dateTimeSeqStart;        //Nominal start time of Rx sequence about to be decoded
+  QDateTime m_standardQueueCqPeriod;   //CQ period that owns the next decode batch
+  Frequency m_standardQueueDialFrequency {0};
 
   QSharedMemory *mem_jt9;
   QString m_QSOText;
@@ -952,6 +969,27 @@ private:
   void to_jt9(qint32 n, qint32 istart, qint32 idone);
   bool is77BitMode () const;
   void cease_auto_Tx_after_QSO ();
+  bool standardCallerQueueAvailable () const;
+  bool standardCallerQueueEnabled () const;
+  bool standardCallerQueueOwnsCurrentDecode () const;
+  void standardCallerQueueTransmissionStarted ();
+  bool standardCallerQueueAllowsManualMessage (DecodedText const&);
+  void collectStandardCallerQueueCandidate (DecodedText const&);
+  void observeStandardCallerQueueDecode (DecodedText const&);
+  void finalizeStandardCallerQueueDecodeBatch ();
+  void activateStandardCallerQueueRow (int row, bool automatic);
+  void activateStandardCallerQueueCallsign (QString const&, bool automatic);
+  void activateStandardQueuedCaller (bool automatic);
+  void moveStandardCallerQueueRowToTop (int row);
+  void removeStandardCallerQueueRow (int row);
+  void showStandardCallerQueueContextMenu (QPoint const&);
+  void markStandardCallerQueueQsoComplete (bool waiting_for_log);
+  void standardCallerQueueLogFinished ();
+  void maybeAdvanceStandardCallerQueue ();
+  void skipUnresponsiveStandardQueuedCaller ();
+  void pauseStandardCallerQueueForStop ();
+  void clearStandardCallerQueue (QString const& reason = QString {});
+  void updateStandardCallerQueueUi ();
   Q_SLOT void ARRL_Digi_Display();
   void ARRL_Digi_Update(DecodedText dt);
   void activeWorked(QString call, QString band);

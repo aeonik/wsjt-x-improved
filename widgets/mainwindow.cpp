@@ -41,6 +41,10 @@
 #include <QAction>
 #include <QButtonGroup>
 #include <QActionGroup>
+#include <QHeaderView>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QSignalBlocker>
 #include <QSplashScreen>
 #include <QUdpSocket>
 #include <QAbstractItemView>
@@ -91,6 +95,7 @@
 #include "logbook/AD1CCty.hpp"
 #include "models/FoxLog.hpp"
 #include "models/CabrilloLog.hpp"
+#include "models/StandardCallerQueueModel.hpp"
 #include "FoxLogWindow.hpp"
 #include "CabrilloLogWindow.hpp"
 #include "ExportCabrillo.h"
@@ -514,6 +519,34 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
   ui->decodedTextBrowser->set_configuration (&m_config, true);
   ui->decodedTextBrowser2->set_configuration (&m_config);
 
+  // The standard caller queue is a view over typed FT8 decode data.  It is
+  // deliberately separate from the fixed-width Fox hound queue.
+  ui->callerQueueTableView->setModel (&m_standardCallerQueue);
+  ui->callerQueueTableView->horizontalHeader ()->setSectionResizeMode (
+      QHeaderView::ResizeToContents);
+  ui->callerQueueTableView->horizontalHeader ()->setStretchLastSection (true);
+  ui->menuView->addSeparator ();
+  ui->menuView->addAction (ui->callerQueueDockWidget->toggleViewAction ());
+  connect (ui->callerQueueTableView, &QTableView::doubleClicked,
+           [this] (QModelIndex const& index) {
+             if (QApplication::keyboardModifiers ().testFlag (Qt::AltModifier))
+               {
+                 moveStandardCallerQueueRowToTop (index.row ());
+               }
+             else
+               {
+                 activateStandardCallerQueueRow (index.row (), false);
+               }
+           });
+  connect (ui->callerQueueTableView, &QTableView::customContextMenuRequested,
+           this, &MainWindow::showStandardCallerQueueContextMenu);
+  connect (&m_standardCallerQueue, &StandardCallerQueueModel::activeCallerChanged,
+           this, &MainWindow::updateStandardCallerQueueUi);
+  connect (&m_standardCallerQueue, &StandardCallerQueueModel::waitingCountChanged,
+           [this] (int) {updateStandardCallerQueueUi ();});
+  connect (&m_standardCallerQueue, &StandardCallerQueueModel::stateChanged,
+           [this] (StandardCallerQueueModel::State) {updateStandardCallerQueueUi ();});
+
   m_optimizingProgress.setWindowModality (Qt::WindowModal);
   m_optimizingProgress.setAutoReset (false);
   m_optimizingProgress.setMinimumDuration (15000); // only show after 15s delay
@@ -592,6 +625,8 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
 
   // setup the log QSO dialog
   connect (m_logDlg.data (), &LogQSO::acceptQSO, this, &MainWindow::acceptQSO);
+  connect (m_logDlg.data (), &QDialog::finished,
+           [this] (int) {standardCallerQueueLogFinished ();});
   connect (this, &MainWindow::finished, m_logDlg.data (), &LogQSO::close);
 
   // hook up the log book
@@ -969,6 +1004,7 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
   ui->lh_decodes_headings_label->setText(t);
   ui->rh_decodes_headings_label->setText(t);
   readSettings();            //Restore user's setup parameters
+  updateStandardCallerQueueUi ();
   if(m_mode=="Q65") {
     m_score=0;
     read_log();
@@ -1332,6 +1368,7 @@ void MainWindow::writeSettings()
   m_settings->setValue("DTtol",m_DTtol);
   m_settings->setValue("MinSync",m_minSync);
   m_settings->setValue ("AutoSeq", ui->cbAutoSeq->isChecked ());
+  m_settings->setValue ("QueueReplies", ui->cbQueueReplies->isChecked ());
   m_settings->setValue ("RxAll", ui->cbRxAll->isChecked ());
 // m_settings->setValue("ShMsgs",m_bShMsgs);
   m_settings->setValue("SWL",ui->cbSWL->isChecked());
@@ -1652,6 +1689,7 @@ void MainWindow::readSettings()
   m_minSync=m_settings->value("MinSync",0).toInt();
   ui->syncSpinBox->setValue(m_minSync);
   ui->cbAutoSeq->setChecked (m_settings->value ("AutoSeq", false).toBool());
+  ui->cbQueueReplies->setChecked (m_settings->value ("QueueReplies", false).toBool());
   ui->cbRxAll->setChecked (m_settings->value ("RxAll", false).toBool());
 // m_bShMsgs=m_settings->value("ShMsgs",false).toBool();
   m_bSWL=m_settings->value("SWL",false).toBool();
@@ -1871,6 +1909,9 @@ void MainWindow::setDecodedTextFont (QFont const& font)
   ui->foxTxListTextBrowser->setContentFont(font);
   ui->foxTxListTextBrowser->displayHoundToBeCalled(" ");
   ui->foxTxListTextBrowser->setText("");
+
+  ui->callerQueueTableView->setFont (font);
+  ui->callerQueueTableView->horizontalHeader ()->setFont (font);
 
   auto style_sheet = "QLabel {" + font_as_stylesheet (font) + '}';
   ui->lh_decodes_headings_label->setStyleSheet (ui->lh_decodes_headings_label->styleSheet () + style_sheet);
@@ -3635,6 +3676,14 @@ void MainWindow::stopWCTimeout()
 void MainWindow::statusChanged()
 {
   m_specOp=m_config.special_op_id();  // update m_specOp
+  if (!standardCallerQueueAvailable ()
+      && (!m_standardCallerQueue.isEmpty ()
+          || StandardCallerQueueModel::State::CollectingReplies
+               == m_standardCallerQueue.workflowState ()))
+    {
+      clearStandardCallerQueue (tr ("Caller queue cleared because ordinary FT8 mode ended."));
+    }
+  updateStandardCallerQueueUi ();
   if (m_specOp==SpecOp::Q65_PILEUP && m_mode != "Q65") on_actionQ65_triggered();
   QTimer::singleShot (50, [=] {       // only allow Wait & Call where it is appropriate
       if((m_mode.startsWith("JT") or m_mode=="WSPR" or m_mode=="Echo" or m_mode=="FST4W"
@@ -3744,6 +3793,24 @@ void MainWindow::statusChanged()
 
 bool MainWindow::eventFilter (QObject * object, QEvent * event)
 {
+  if (QEvent::KeyPress == event->type ()
+      && (object == ui->callerQueueTableView
+          || object == ui->callerQueueTableView->viewport ()))
+    {
+      auto const key_event = static_cast<QKeyEvent *> (event);
+      auto const row = ui->callerQueueTableView->currentIndex ().row ();
+      if (Qt::Key_Return == key_event->key () || Qt::Key_Enter == key_event->key ())
+        {
+          activateStandardCallerQueueRow (row, false);
+          return true;
+        }
+      if (Qt::Key_Delete == key_event->key ())
+        {
+          removeStandardCallerQueueRow (row);
+          return true;
+        }
+    }
+
   switch (event->type())
     {
     case QEvent::KeyPress:
@@ -3940,6 +4007,7 @@ void MainWindow::closeEvent(QCloseEvent * e)
 
 void MainWindow::on_stopButton_clicked()                       //stopButton
 {
+  pauseStandardCallerQueueForStop ();
   monitor (false);
   m_loopall=false;
   if(m_bRefSpec) {
@@ -5005,6 +5073,11 @@ void MainWindow::decodeDone ()
   ui->DecodeButton->setChecked (false);
   decodeBusy(false);
   m_RxLog=0;
+  if ("FT8" == m_mode && 50 == dec_data.params.nzhsym)
+    {
+      finalizeStandardCallerQueueDecodeBatch ();
+      maybeAdvanceStandardCallerQueue ();
+    }
   if(SpecOp::FOX == m_specOp) {
     houndCallers();
     if(ui->cbWorkDupes->isChecked()) QTimer::singleShot (5000, [=] {band_activity_cleared();});
@@ -5533,6 +5606,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
         }
       DecodedText decodedtext0 {QString::fromUtf8(line_read.constData())};
       DecodedText decodedtext {QString::fromUtf8(line_read.constData()).remove("TU; ")};
+      observeStandardCallerQueueDecode (decodedtext0);
 
       if(m_mode=="FT8" and SpecOp::FOX == m_specOp and
          (decodedtext.string().contains("R+") or decodedtext.string().contains("R-"))) {
@@ -6149,8 +6223,18 @@ void MainWindow::readFromStdout()                             //readFromStdout
          if(bWorkedOnBand) activeWorked(deCall,m_currentBand);
         }
 
+        auto const standard_queue_collecting = standardCallerQueueOwnsCurrentDecode ();
+        if (standard_queue_collecting && !filtered && !ignored
+            && !(ui->actionFull_Duplex_Mode->isChecked () && m_txing))
+          {
+            collectStandardCallerQueueCandidate (decodedtext0);
+          }
+
+        // The normal selector must not change QSO state until the queue has
+        // seen the final decode pass for this receive period.
         // CQ: First
-        if(((pounce && text.contains(" CQ ") && m_config.Wait_features_enabled())
+        if(!standard_queue_collecting
+            && ((pounce && text.contains(" CQ ") && m_config.Wait_features_enabled())
               or (m_auto && m_bCallingCQ && text.contains(" " + m_config.my_callsign() + " "))) && !ignored
             && !filtered && !selected && ui->respondComboBox->isVisible() && ui->respondComboBox->currentText()=="CQ: First"
             && (!(ui->actionFull_Duplex_Mode->isChecked() && m_txing))) {
@@ -6165,7 +6249,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
         }
 
         // CQ: Max Dist
-        if((pounce or m_auto) && ui->respondComboBox->isVisible() && ui->respondComboBox->currentText()=="CQ: Max Dist"
+        if(!standard_queue_collecting && (pounce or m_auto) && ui->respondComboBox->isVisible() && ui->respondComboBox->currentText()=="CQ: Max Dist"
             && (!(ui->actionFull_Duplex_Mode->isChecked() && m_txing))) {
           QString deCall;
           QString deGrid;
@@ -6202,7 +6286,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
         }
 
         // CQ: Max dB
-        if((pounce or m_auto) && ui->respondComboBox->isVisible() && ui->respondComboBox->currentText()=="CQ: Max dB"
+        if(!standard_queue_collecting && (pounce or m_auto) && ui->respondComboBox->isVisible() && ui->respondComboBox->currentText()=="CQ: Max dB"
             && (!(ui->actionFull_Duplex_Mode->isChecked() && m_txing))) {
           QString deCall;
           QString deGrid;
@@ -6234,7 +6318,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
         }
 
         // CQ: Min dB
-        if((pounce or m_auto) && ui->respondComboBox->isVisible() && ui->respondComboBox->currentText()=="CQ: Min dB"
+        if(!standard_queue_collecting && (pounce or m_auto) && ui->respondComboBox->isVisible() && ui->respondComboBox->currentText()=="CQ: Min dB"
             && (!(ui->actionFull_Duplex_Mode->isChecked() && m_txing))) {
           QString deCall;
           QString deGrid;
@@ -6380,7 +6464,9 @@ void MainWindow::readFromStdout()                             //readFromStdout
           }
 
           // Reply also to averaged messages that are only displayed in the right window
-          if(m_bCallingCQ && !m_bAutoReply && for_us && m_specOp!=SpecOp::FOX && m_specOp!=SpecOp::HOUND
+          if(!standardCallerQueueOwnsCurrentDecode ()
+              && m_bCallingCQ && !m_bAutoReply && for_us
+              && m_specOp!=SpecOp::FOX && m_specOp!=SpecOp::HOUND
               && ui->actionInclude_averaging->isVisible() && ui->actionInclude_averaging->isChecked()) {
             bool bProcessMsgNormally=ui->respondComboBox->currentText()!="CQ: None" or
                                        (m_ActiveStationsWidget!=NULL and !m_ActiveStationsWidget->isVisible());
@@ -7553,6 +7639,7 @@ void MainWindow::startTx2()
       ui->respondComboBox->setCurrentIndex(1);
     }
     transmit (snr);
+    standardCallerQueueTransmissionStarted ();
     ui->signal_meter_widget->setValue(0,0);
     if(m_mode=="Echo" and !m_tune) m_bTransmittedEcho=true;
 
@@ -7581,6 +7668,23 @@ void MainWindow::stopTx()
   ptt0Timer.start(200);                       //end-of-transmission sequencer delay
   monitor (true);
   statusUpdate ();
+  if (!m_standardQueueDeferredActivation.isEmpty ())
+    {
+      auto const callsign = m_standardQueueDeferredActivation;
+      m_standardQueueDeferredActivation.clear ();
+      if (standardCallerQueueEnabled () && !m_standardCallerQueue.isPaused ())
+        {
+          activateStandardCallerQueueCallsign (callsign, false);
+        }
+      else
+        {
+          updateStandardCallerQueueUi ();
+        }
+    }
+  else
+    {
+      maybeAdvanceStandardCallerQueue ();
+    }
 }
 
 void MainWindow::stopTx2()
@@ -7817,7 +7921,9 @@ void MainWindow::doubleClickOnCall2(Qt::KeyboardModifiers modifiers)
 
 void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
 {
-  set_dateTimeQSO(-1); // reset our QSO start time
+  auto const defer_qso_time_reset = !m_standardQueueActivating
+      && m_standardCallerQueue.hasActiveCaller ();
+  if (!defer_qso_time_reset) set_dateTimeQSO(-1);
   QTextCursor cursor;
   if(m_mode=="FST4W") {
     MessageBox::information_message (this,
@@ -7830,6 +7936,8 @@ void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
     cursor=ui->decodedTextBrowser2->textCursor();
   }
   DecodedText message {cursor.block().text().trimmed().left(61).remove("TU; ")};
+  if (!standardCallerQueueAllowsManualMessage (message)) return;
+  if (defer_qso_time_reset) set_dateTimeQSO(-1);
   if(SpecOp::HOUND==m_specOp && (message.string().mid(4,2).contains("15") or message.string().mid(4,2).contains("45"))) return;  // ignore stations calling in the wrong time slot
   if(message.string().contains(";") && message.string().contains("<")) {
     QVector<qint32> Freq = {1840000,3573000,7074000,10136000,14074000,18100000,21074000,24915000,28074000,50313000,70154000,3575000,7047500,10140000,14080000,18104000,21140000,24919000,28180000,50318000};
@@ -7912,6 +8020,13 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
     }
     return;
   }
+
+  if (m_bDoubleClicked
+      && !standardCallerQueueAllowsManualMessage (message))
+    {
+      m_bDoubleClicked = false;
+      return;
+    }
 
   // check for CQ with listening frequency
   if (parts.size () >= 7
@@ -9414,8 +9529,857 @@ void MainWindow::on_genStdMsgsPushButton_clicked()          //genStdMsgs button
   }
 }
 
+bool MainWindow::standardCallerQueueAvailable () const
+{
+  return "FT8" == m_mode && SpecOp::NONE == m_specOp;
+}
+
+bool MainWindow::standardCallerQueueEnabled () const
+{
+  return standardCallerQueueAvailable () && ui->cbQueueReplies->isChecked ();
+}
+
+bool MainWindow::standardCallerQueueAllowsManualMessage (
+    DecodedText const& message)
+{
+  if (m_standardQueueActivating
+      || !m_standardCallerQueue.hasActiveCaller ())
+    {
+      return true;
+    }
+
+  QString selected_call;
+  QString selected_grid;
+  message.deCallAndGrid (selected_call, selected_grid);
+  Q_UNUSED (selected_grid);
+  auto const active_call = m_standardCallerQueue.activeCaller ()->callsign;
+  if (StandardCallerQueueModel::normalizedCallsign (selected_call)
+      == StandardCallerQueueModel::normalizedCallsign (active_call))
+    {
+      return true;
+    }
+
+  // A manual decoded-message selection must not replace normal QSO state
+  // underneath an active queue entry.  Abort Active is the explicit,
+  // transmit-safe switching path.
+  showStatusMessage (Radio::is_callsign (selected_call)
+      ? tr ("Abort the active queued QSO before selecting %1.")
+          .arg (selected_call)
+      : tr ("Abort the active queued QSO before selecting another decoded message."));
+  return false;
+}
+
+bool MainWindow::standardCallerQueueOwnsCurrentDecode () const
+{
+  if (!standardCallerQueueEnabled () || m_diskData
+      || StandardCallerQueueModel::State::CollectingReplies
+           != m_standardCallerQueue.workflowState ()
+      || !m_standardQueueCqPeriod.isValid ()
+      || m_standardQueueDialFrequency != m_freqNominal)
+    {
+      return false;
+    }
+
+  auto const expected_receive_period =
+      m_standardQueueCqPeriod.addMSecs (qRound64 (1000. * m_TRperiod));
+  return qAbs (expected_receive_period.msecsTo (m_dateTimeSeqStart)) < 1000;
+}
+
+void MainWindow::standardCallerQueueTransmissionStarted ()
+{
+  if (!m_tune && standardCallerQueueEnabled ()
+      && !m_standardCallerQueue.isPaused ()
+      && m_standardCallerQueue.hasActiveCaller () && m_standardQueueStarted
+      && (2 == m_ntx || 3 == m_ntx)
+      && (REPORT == m_QSOProgress || ROGER_REPORT == m_QSOProgress))
+    {
+      ++m_standardQueueReportTransmissions;
+      m_standardQueueResponseThisPeriod = false;
+      if (m_standardQueueReportTransmissions >= 3)
+        {
+          m_standardQueueFailureCheckPending = true;
+        }
+      return;
+    }
+
+  if (!standardCallerQueueEnabled () || m_tune || 6 != m_ntx)
+    {
+      return;
+    }
+
+  auto message = m_currentMessage;
+  message.remove ('<');
+  message.remove ('>');
+  auto const words = message.split (' ', SkipEmptyParts);
+  auto const configured_call =
+      StandardCallerQueueModel::normalizedCallsign (m_config.my_callsign ());
+  if (words.isEmpty () || "CQ" != words.first ()
+      || !words.contains (configured_call, Qt::CaseInsensitive))
+    {
+      return;
+    }
+
+  // Tie collection to an actual CQ transmission. Unanswered CQs may repeat
+  // under the normal Tx watchdog; once a reply is collected the queue stops
+  // CQ and the resulting finite run never selects Tx6 again on completion.
+  m_standardCallerQueue.startNewRun ();
+  m_standardCallerQueue.beginReplyCollection ();
+  m_standardQueueCqPeriod = qt_truncate_date_time_to (
+      QDateTime::currentDateTimeUtc (), qRound (1000. * m_TRperiod));
+  m_standardQueueDialFrequency = m_freqNominal;
+  m_standardQueueAdvancePending = false;
+  m_standardQueueWaitingForLog = false;
+  m_standardQueueStarted = false;
+  m_standardQueueResponseThisPeriod = false;
+  m_standardQueueFailureCheckPending = false;
+  m_standardQueueReportTransmissions = 0;
+  updateStandardCallerQueueUi ();
+}
+
+void MainWindow::collectStandardCallerQueueCandidate (DecodedText const& message)
+{
+  QString caller;
+  QString grid;
+  message.deCallAndGrid (caller, grid);
+
+  auto const addressed_call =
+      StandardCallerQueueModel::normalizedCallsign (message.call ());
+  auto const configured_call =
+      StandardCallerQueueModel::normalizedCallsign (m_config.my_callsign ());
+  auto const configured_base =
+      StandardCallerQueueModel::normalizedCallsign (m_baseCall);
+  auto const normalized_caller =
+      StandardCallerQueueModel::normalizedCallsign (caller);
+  auto const active_partner =
+      StandardCallerQueueModel::normalizedCallsign (m_hisCall);
+  auto const message_words = message.messageWords ();
+  bool is_plain_report {false};
+  bool is_bare_call_pair {true};
+  bool is_grid_response {false};
+  if (message_words.size () > 4)
+    {
+      auto const exchange = message_words.at (4);
+      bool report_ok {false};
+      auto const report = exchange.toInt (&report_ok);
+      is_plain_report = report_ok && report >= -50 && report <= 49;
+      is_bare_call_pair = exchange.isEmpty ();
+      is_grid_response = exchange.contains (grid_regexp);
+    }
+  auto const is_dual_reply = message_words.size () > 1
+      && !message_words.at (1).isEmpty ();
+
+  StandardCallerReplyEligibility eligibility;
+  eligibility.ordinary_ft8 = standardCallerQueueAvailable ();
+  eligibility.queue_enabled = standardCallerQueueEnabled ();
+  eligibility.preceding_local_cq = standardCallerQueueOwnsCurrentDecode ();
+  eligibility.valid_standard_message = message.isStandardMessage ();
+  eligibility.addressed_to_us = addressed_call == configured_call;
+  eligibility.initial_cq_response = !is_dual_reply
+      && (is_grid_response || is_plain_report || is_bare_call_pair);
+
+  if ((CALLING != m_QSOProgress && !active_partner.isEmpty ()
+       && normalized_caller == active_partner)
+      || normalized_caller == configured_call
+      || normalized_caller == configured_base
+      || !Radio::is_callsign (caller))
+    {
+      return;
+    }
+
+  QueuedCaller candidate;
+  candidate.callsign = caller;
+  candidate.grid = grid.contains (grid_regexp) ? grid : QString {};
+  candidate.raw_message = message.string ();
+  candidate.snr = message.snr ();
+  candidate.rx_df = message.frequencyOffset ();
+  candidate.distance_km = 1;
+  if (!candidate.grid.isEmpty () && m_config.my_grid ().contains (grid_regexp))
+    {
+      double utch {0.};
+      int azimuth;
+      int elevation;
+      int miles;
+      int kilometers;
+      int hot_azimuth;
+      int hot_better;
+      azdist_ (
+          const_cast<char *> ((m_config.my_grid () + "      ").left (6)
+                                .toLatin1 ().constData ()),
+          const_cast<char *> ((candidate.grid + "      ").left (6)
+                                .toLatin1 ().constData ()),
+          &utch, &azimuth, &elevation, &miles, &kilometers,
+          &hot_azimuth, &hot_better, 6, 6);
+      candidate.distance_km = kilometers;
+    }
+  candidate.delta_time = message.dt ();
+  auto const parity_period = qMax (1, qRound (2. * m_TRperiod));
+  candidate.caller_tx_even = 0 == message.timeInSeconds () % parity_period;
+  candidate.first_heard_utc = QDateTime::currentDateTimeUtc ();
+  candidate.last_heard_utc = candidate.first_heard_utc;
+
+  auto const disposition =
+      m_standardCallerQueue.collectCandidate (candidate, eligibility);
+  if (StandardCallerQueueModel::CandidateDisposition::Collected == disposition
+      || StandardCallerQueueModel::CandidateDisposition::UpdatedCandidate
+           == disposition)
+    {
+      // Stop repeated CQ as soon as a usable reply is known, but never stop a
+      // QSO manually selected while later decode passes add candidates.
+      if (CALLING == m_QSOProgress && m_auto) auto_tx_mode (false);
+    }
+}
+
+void MainWindow::observeStandardCallerQueueDecode (DecodedText const& message)
+{
+  if (!standardCallerQueueEnabled () || m_standardCallerQueue.isPaused ()) return;
+  auto const active = m_standardCallerQueue.activeCaller ();
+  if (!active || !message.isStandardMessage ()) return;
+
+  QString caller;
+  QString grid;
+  message.deCallAndGrid (caller, grid);
+  Q_UNUSED (grid);
+  auto const addressed_call =
+      StandardCallerQueueModel::normalizedCallsign (message.call ());
+  auto const configured_call =
+      StandardCallerQueueModel::normalizedCallsign (m_config.my_callsign ());
+  auto const configured_base =
+      StandardCallerQueueModel::normalizedCallsign (m_baseCall);
+  auto const message_words = message.messageWords ();
+  auto const exchange = message_words.size () > 4
+      ? message_words.at (4) : QString {};
+  auto const advances_report = REPORT == m_QSOProgress
+      && (exchange.startsWith ('R') || "73" == exchange);
+  auto const advances_roger_report = ROGER_REPORT == m_QSOProgress
+      && ("RRR" == exchange || "RR73" == exchange || "73" == exchange);
+  if ((addressed_call == configured_call || addressed_call == configured_base)
+      && StandardCallerQueueModel::normalizedCallsign (caller)
+           == StandardCallerQueueModel::normalizedCallsign (active->callsign)
+      && (advances_report || advances_roger_report))
+    {
+      m_standardQueueResponseThisPeriod = true;
+      m_standardQueueFailureCheckPending = false;
+      m_standardQueueReportTransmissions = 0;
+    }
+}
+
+void MainWindow::finalizeStandardCallerQueueDecodeBatch ()
+{
+  if (standardCallerQueueEnabled () && !m_standardCallerQueue.isPaused ()
+      && m_standardQueueFailureCheckPending
+      && m_standardCallerQueue.hasActiveCaller ())
+    {
+      if (m_standardQueueResponseThisPeriod)
+        {
+          m_standardQueueFailureCheckPending = false;
+        }
+      else
+        {
+          skipUnresponsiveStandardQueuedCaller ();
+        }
+    }
+  else if (!standardCallerQueueEnabled () || m_standardCallerQueue.isPaused ())
+    {
+      // Disabling or pausing the queue leaves the active QSO under the normal
+      // operator-controlled retry policy.
+      m_standardQueueFailureCheckPending = false;
+      m_standardQueueReportTransmissions = 0;
+    }
+  m_standardQueueResponseThisPeriod = false;
+
+  if (!standardCallerQueueOwnsCurrentDecode ()) return;
+
+  // A manual double-click may start an ordinary QSO while the decoder is
+  // still producing later candidates.  Commit the entire batch, but never
+  // overwrite that QSO with an automatic head selection.
+  auto const normal_qso_started = CALLING != m_QSOProgress;
+  auto const auto_seq = !normal_qso_started && ui->cbAutoSeq->isChecked ()
+      && !m_standardCallerQueue.isPaused () && !m_logDlg->isVisible ();
+  auto const response_selector = ui->respondComboBox->currentIndex ();
+  auto const automatic_initial_selection = response_selector > 0;
+  auto reply_ordering = StandardCallerQueueModel::ReplyOrdering::DecoderOrder;
+  switch (response_selector)
+    {
+    case 2:
+      reply_ordering = StandardCallerQueueModel::ReplyOrdering::MaxDistance;
+      break;
+    case 3:
+      reply_ordering = StandardCallerQueueModel::ReplyOrdering::MaxSnr;
+      break;
+    case 4:
+      reply_ordering = StandardCallerQueueModel::ReplyOrdering::MinSnr;
+      break;
+    default:
+      break;
+    }
+  auto const result =
+      m_standardCallerQueue.commitReplyBatch (
+          automatic_initial_selection, auto_seq, reply_ordering);
+  m_standardQueueCqPeriod = QDateTime {};
+
+  if (result.overflow)
+    {
+      showStatusMessage (
+          tr ("Caller queue full; additional CQ replies were not queued."));
+    }
+
+  if (normal_qso_started)
+    {
+      if (m_standardCallerQueue.activateCallsign (m_hisCall))
+        {
+          // The operator already initialized this caller through the normal
+          // decoded-message path; only adopt it into the queue model.
+          m_standardQueueStarted = true;
+          m_standardQueueReportTransmissions = 0;
+          m_standardQueueFailureCheckPending = false;
+          m_standardQueueResponseThisPeriod = false;
+          showStatusMessage (
+              tr ("Manually selected caller %1 is active; remaining replies are queued.")
+                .arg (m_hisCall));
+        }
+      else if (m_standardCallerQueue.waitingCount ())
+        {
+          showStatusMessage (
+              tr ("Caller queue retained while a manually selected QSO is active."));
+        }
+      updateStandardCallerQueueUi ();
+      return;
+    }
+
+  if (result.activated)
+    {
+      m_standardQueueStarted = true;
+      activateStandardQueuedCaller (true);
+    }
+  else if (m_standardCallerQueue.waitingCount ())
+    {
+      if (automatic_initial_selection && ui->cbAutoSeq->isChecked ()
+          && (m_standardCallerQueue.isPaused () || m_logDlg->isVisible ()))
+        {
+          m_standardQueueStarted = true;
+        }
+      if (m_auto) auto_tx_mode (false);
+      if (!result.overflow && !ui->cbAutoSeq->isChecked ())
+        {
+          showStatusMessage (
+              tr ("Automatic caller queue advancement requires Auto Seq."));
+        }
+      else if (!result.overflow && !automatic_initial_selection)
+        {
+          showStatusMessage (
+              tr ("Caller queue is waiting for the operator to select a caller."));
+        }
+    }
+  else
+    {
+      // Preserve ordinary CQ behavior when nobody answers. Enable Tx remains
+      // armed and the existing Tx watchdog bounds repeated transmissions.
+      m_standardQueueStarted = false;
+      showStatusMessage (
+          tr ("No callers were queued; CQ will continue until stopped or timed out."));
+    }
+  updateStandardCallerQueueUi ();
+}
+
+void MainWindow::activateStandardCallerQueueRow (int row, bool automatic)
+{
+  if (!m_standardQueueDeferredActivation.isEmpty ())
+    {
+      showStatusMessage (
+          tr ("A caller is already waiting for the current transmission to stop."));
+      return;
+    }
+  if (m_logDlg->isVisible ())
+    {
+      showStatusMessage (
+          tr ("Close the logging window before activating a queued caller."));
+      return;
+    }
+  auto const selected = m_standardCallerQueue.callerAtRow (row);
+  if (!selected) return;
+  auto const selected_call = selected->callsign;
+
+  auto const active = m_standardCallerQueue.activeCaller ();
+  auto const has_untracked_normal_qso = !active && CALLING != m_QSOProgress
+      && !m_hisCall.isEmpty ();
+  if (active || has_untracked_normal_qso)
+    {
+      if (active && StandardCallerQueueModel::normalizedCallsign (active->callsign)
+                    == StandardCallerQueueModel::normalizedCallsign (selected_call))
+        {
+          return;
+        }
+      if (automatic) return;
+      if (MessageBox::Yes != MessageBox::query_message (
+              this, tr ("Change queued caller"),
+              tr ("Abort the current QSO and activate %1?").arg (selected_call)))
+        {
+          return;
+        }
+
+      auto const was_paused = m_standardCallerQueue.isPaused ();
+      auto const was_transmitting = m_transmitting;
+      auto const active_call = active ? active->callsign : QString {};
+      on_stopTxButton_clicked ();
+      abortQSO ();
+      if (!active_call.isEmpty ())
+        {
+          m_standardCallerQueue.removeCallsign (active_call);
+        }
+      m_standardCallerQueue.setPaused (was_paused);
+      m_standardQueueAdvancePending = false;
+      m_standardQueueWaitingForLog = false;
+      if (was_transmitting)
+        {
+          // Halt is asynchronous.  Keep the next caller waiting until
+          // stopTx() confirms that the old waveform is off the air.
+          m_standardQueueDeferredActivation = selected_call;
+          showStatusMessage (
+              tr ("Stopping the current transmission before activating %1.")
+                .arg (selected_call));
+          updateStandardCallerQueueUi ();
+          return;
+        }
+    }
+
+  activateStandardCallerQueueCallsign (selected_call, automatic);
+}
+
+void MainWindow::activateStandardCallerQueueCallsign (QString const& callsign,
+                                                       bool automatic)
+{
+  if (m_standardCallerQueue.hasActiveCaller ()) return;
+  if (m_standardCallerQueue.activateCallsign (callsign))
+    {
+      m_standardQueueStarted = true;
+      activateStandardQueuedCaller (automatic);
+    }
+}
+
+void MainWindow::activateStandardQueuedCaller (bool automatic)
+{
+  if (m_standardQueueActivating) return;
+  auto const caller = m_standardCallerQueue.activeCaller ();
+  if (!caller) return;
+  auto const caller_callsign = caller->callsign;
+
+  m_standardQueueActivating = true;
+  DecodedText const message {caller->raw_message};
+  set_dateTimeQSO (-1); // Match an ordinary decoded-message double-click.
+  m_bDoubleClicked = true;
+  m_hisCall0 = m_hisCall;
+  auto const auto_seq = ui->cbAutoSeq->isChecked ();
+  if (auto_seq) auto_tx_mode (true);
+  processMessage (message);
+  if (CALLING == m_QSOProgress
+      || StandardCallerQueueModel::normalizedCallsign (m_hisCall)
+           != StandardCallerQueueModel::normalizedCallsign (caller_callsign))
+    {
+      if (m_auto) auto_tx_mode (false);
+      m_standardCallerQueue.removeCallsign (caller_callsign);
+      m_standardCallerQueue.setPaused (true);
+      m_standardQueueStarted = false;
+      m_standardQueueActivating = false;
+      showStatusMessage (
+          tr ("Queued caller %1 could not be activated; caller queue paused.")
+            .arg (caller_callsign));
+      updateStandardCallerQueueUi ();
+      return;
+    }
+  m_standardQueueReportTransmissions = 0;
+  m_standardQueueResponseThisPeriod = false;
+  m_standardQueueFailureCheckPending = false;
+  m_standardQueueAdvancePending = false;
+  m_standardQueueWaitingForLog = false;
+  m_standardQueueActivating = false;
+
+  if (!auto_seq)
+    {
+      showStatusMessage (
+          tr ("Caller selected; automatic sequencing requires Auto Seq."));
+    }
+  else if (!automatic)
+    {
+      showStatusMessage (tr ("Activated queued caller %1.").arg (caller_callsign));
+    }
+  updateStandardCallerQueueUi ();
+}
+
+void MainWindow::moveStandardCallerQueueRowToTop (int row)
+{
+  if (m_standardCallerQueue.moveToTop (row))
+    {
+      ui->callerQueueTableView->selectRow (
+          m_standardCallerQueue.hasActiveCaller () ? 1 : 0);
+      updateStandardCallerQueueUi ();
+    }
+}
+
+void MainWindow::removeStandardCallerQueueRow (int row)
+{
+  auto const caller = m_standardCallerQueue.callerAtRow (row);
+  if (!caller) return;
+  auto const callsign = caller->callsign;
+  auto const is_active = m_standardCallerQueue.hasActiveCaller () && 0 == row;
+  if (is_active)
+    {
+      on_stopTxButton_clicked ();
+      abortQSO ();
+    }
+  auto const removed = m_standardCallerQueue.removeCallsign (callsign);
+  if (StandardCallerQueueModel::RemovalResult::ActiveCallerRemoved == removed)
+    {
+      m_standardCallerQueue.setPaused (true);
+      m_standardQueueAdvancePending = false;
+      m_standardQueueWaitingForLog = false;
+      m_standardQueueFailureCheckPending = false;
+      m_standardQueueReportTransmissions = 0;
+      showStatusMessage (
+          tr ("Queued QSO with %1 was aborted; caller queue paused.").arg (callsign));
+    }
+  updateStandardCallerQueueUi ();
+}
+
+void MainWindow::showStandardCallerQueueContextMenu (QPoint const& position)
+{
+  auto const index = ui->callerQueueTableView->indexAt (position);
+  if (!index.isValid ()) return;
+  auto const selected = m_standardCallerQueue.callerAtRow (index.row ());
+  if (!selected) return;
+  auto const selected_call = selected->callsign;
+
+  QMenu menu {this};
+  auto const activate_action = menu.addAction (tr ("Activate"));
+  auto const top_action = menu.addAction (tr ("Move to Top"));
+  auto const remove_action = menu.addAction (tr ("Remove"));
+  auto const active_row = m_standardCallerQueue.hasActiveCaller () && 0 == index.row ();
+  activate_action->setEnabled (!active_row);
+  top_action->setEnabled (!active_row);
+  auto const chosen = menu.exec (
+      ui->callerQueueTableView->viewport ()->mapToGlobal (position));
+  int current_row {-1};
+  for (auto row = 0; row < m_standardCallerQueue.rowCount (); ++row)
+    {
+      auto const caller = m_standardCallerQueue.callerAtRow (row);
+      if (caller && StandardCallerQueueModel::normalizedCallsign (caller->callsign)
+                    == StandardCallerQueueModel::normalizedCallsign (selected_call))
+        {
+          current_row = row;
+          break;
+        }
+    }
+  if (current_row < 0) return;
+  if (activate_action == chosen)
+    activateStandardCallerQueueRow (current_row, false);
+  else if (top_action == chosen)
+    moveStandardCallerQueueRowToTop (current_row);
+  else if (remove_action == chosen)
+    removeStandardCallerQueueRow (current_row);
+}
+
+void MainWindow::markStandardCallerQueueQsoComplete (bool waiting_for_log)
+{
+  if (!m_standardCallerQueue.hasActiveCaller ())
+    {
+      return;
+    }
+  if (StandardCallerQueueModel::State::AwaitingLoggingCompletion
+      == m_standardCallerQueue.workflowState ())
+    {
+      // An operator can open Log QSO while the final 73 is still on air.
+      // Upgrade the existing no-dialog completion barrier in that case.
+      if (waiting_for_log)
+        {
+          m_standardQueueAdvancePending = true;
+          m_standardQueueWaitingForLog = true;
+          updateStandardCallerQueueUi ();
+        }
+      return;
+    }
+  if (!m_standardCallerQueue.markAwaitingLoggingCompletion ()) return;
+  m_standardQueueAdvancePending = true;
+  m_standardQueueWaitingForLog = waiting_for_log;
+  updateStandardCallerQueueUi ();
+  if (!waiting_for_log)
+    {
+      // This can be called while guiUpdate() is still preparing the final 73.
+      // Defer until that event returns so an in-flight waveform keeps the
+      // callsign and sequencing state it was generated for.
+      QTimer::singleShot (0, this,
+                          [this] {maybeAdvanceStandardCallerQueue ();});
+    }
+}
+
+void MainWindow::standardCallerQueueLogFinished ()
+{
+  if (m_standardQueueAdvancePending)
+    {
+      m_standardQueueWaitingForLog = false;
+      maybeAdvanceStandardCallerQueue ();
+    }
+  else if (m_standardQueueStarted
+           && m_standardQueueDeferredActivation.isEmpty ()
+           && !m_standardCallerQueue.hasActiveCaller ()
+           && standardCallerQueueEnabled () && ui->cbAutoSeq->isChecked ()
+           && !m_standardCallerQueue.isPaused ()
+           && m_standardCallerQueue.activateHead ())
+    {
+      activateStandardQueuedCaller (true);
+    }
+}
+
+void MainWindow::maybeAdvanceStandardCallerQueue ()
+{
+  if (!m_standardQueueAdvancePending || m_standardQueueWaitingForLog
+      || m_logDlg->isVisible () || m_transmitting || m_decoderBusy
+      || m_standardQueueActivating
+      || !m_standardQueueDeferredActivation.isEmpty ())
+    {
+      return;
+    }
+
+  m_standardQueueAdvancePending = false;
+  m_standardCallerQueue.completeActiveCaller (false);
+  m_standardQueueReportTransmissions = 0;
+  m_standardQueueFailureCheckPending = false;
+  m_standardQueueResponseThisPeriod = false;
+
+  if (standardCallerQueueEnabled () && ui->cbAutoSeq->isChecked ()
+      && !m_standardCallerQueue.isPaused ()
+      && m_standardCallerQueue.waitingCount ()
+      && m_standardCallerQueue.activateHead ())
+    {
+      activateStandardQueuedCaller (true);
+      return;
+    }
+
+  if (!m_standardCallerQueue.waitingCount ())
+    {
+      if (m_auto) auto_tx_mode (false);
+      m_standardQueueStarted = false;
+      showStatusMessage (
+          tr ("Caller queue empty; Enable Tx is off. CQ was not resumed."));
+    }
+  else if (!ui->cbAutoSeq->isChecked ())
+    {
+      showStatusMessage (
+          tr ("Automatic caller queue advancement requires Auto Seq."));
+    }
+  updateStandardCallerQueueUi ();
+}
+
+void MainWindow::skipUnresponsiveStandardQueuedCaller ()
+{
+  if (!standardCallerQueueEnabled () || m_standardCallerQueue.isPaused ())
+    {
+      m_standardQueueFailureCheckPending = false;
+      m_standardQueueReportTransmissions = 0;
+      return;
+    }
+  auto const active = m_standardCallerQueue.activeCaller ();
+  if (!active) return;
+  auto const callsign = active->callsign;
+  if (m_auto) auto_tx_mode (false);
+  abortQSO ();
+  m_standardCallerQueue.skipActiveCaller (false);
+  m_standardQueueFailureCheckPending = false;
+  m_standardQueueReportTransmissions = 0;
+  m_standardQueueResponseThisPeriod = false;
+  showStatusMessage (
+      tr ("Queued caller %1 skipped after three unanswered reports.")
+        .arg (callsign));
+
+  if (standardCallerQueueEnabled () && ui->cbAutoSeq->isChecked ()
+      && !m_standardCallerQueue.isPaused () && !m_logDlg->isVisible ()
+      && m_standardCallerQueue.activateHead ())
+    {
+      activateStandardQueuedCaller (true);
+    }
+  else if (!m_standardCallerQueue.waitingCount ())
+    {
+      m_standardQueueStarted = false;
+    }
+  updateStandardCallerQueueUi ();
+}
+
+void MainWindow::pauseStandardCallerQueueForStop ()
+{
+  if (!m_standardCallerQueue.isEmpty ()
+      || StandardCallerQueueModel::State::CollectingReplies
+           == m_standardCallerQueue.workflowState ())
+    {
+      m_standardCallerQueue.setPaused (true);
+      m_standardQueueFailureCheckPending = false;
+      m_standardQueueReportTransmissions = 0;
+      m_standardQueueResponseThisPeriod = false;
+      m_standardQueueDeferredActivation.clear ();
+      updateStandardCallerQueueUi ();
+    }
+}
+
+void MainWindow::clearStandardCallerQueue (QString const& reason)
+{
+  auto const had_queue = !m_standardCallerQueue.isEmpty ()
+      || StandardCallerQueueModel::State::CollectingReplies
+           == m_standardCallerQueue.workflowState ()
+      || m_standardQueueCqPeriod.isValid ();
+  if (!had_queue) return;
+
+  // Detach queue metadata without touching the underlying normal QSO.  This
+  // prevents a later log action for an unrelated QSO from completing stale
+  // queue state after mode, special-operation, or dial-frequency changes.
+  m_standardCallerQueue.clearAll ();
+  m_standardQueueCqPeriod = QDateTime {};
+  m_standardQueueAdvancePending = false;
+  m_standardQueueWaitingForLog = false;
+  m_standardQueueStarted = false;
+  m_standardQueueResponseThisPeriod = false;
+  m_standardQueueFailureCheckPending = false;
+  m_standardQueueReportTransmissions = 0;
+  m_standardQueueDeferredActivation.clear ();
+  if (!reason.isEmpty ()) showStatusMessage (reason);
+  updateStandardCallerQueueUi ();
+}
+
+void MainWindow::updateStandardCallerQueueUi ()
+{
+  auto const available = standardCallerQueueAvailable ();
+  auto const enabled = standardCallerQueueEnabled ();
+  ui->cbQueueReplies->setVisible (available);
+  ui->cbQueueReplies->setEnabled (available);
+
+  QString state_text;
+  auto const waiting = m_standardCallerQueue.waitingCount ();
+  if (!available)
+    state_text = tr ("Caller queue is available in ordinary FT8 mode only.");
+  else if (!enabled)
+    state_text = tr ("Queue replies disabled (%1 waiting).").arg (waiting);
+  else if (m_standardCallerQueue.isPaused ())
+    state_text = tr ("Caller queue paused (%1 waiting).").arg (waiting);
+  else if (StandardCallerQueueModel::State::CollectingReplies
+           == m_standardCallerQueue.workflowState ())
+    state_text = tr ("Collecting replies to the last transmitted CQ...");
+  else if (StandardCallerQueueModel::State::AwaitingLoggingCompletion
+           == m_standardCallerQueue.workflowState ())
+    state_text = tr ("QSO complete; waiting for the logging workflow.");
+  else if (auto const active = m_standardCallerQueue.activeCaller ())
+    state_text = tr ("Active: %1 (%2 waiting)").arg (active->callsign).arg (waiting);
+  else if (waiting)
+    state_text = tr ("Waiting for selection (%1 callers).").arg (waiting);
+  else
+    state_text = tr ("Caller queue empty.");
+  ui->callerQueueStateLabel->setText (state_text);
+
+  QSignalBlocker const blocker {ui->pauseCallerQueueButton};
+  ui->pauseCallerQueueButton->setChecked (m_standardCallerQueue.isPaused ());
+  ui->pauseCallerQueueButton->setText (
+      m_standardCallerQueue.isPaused () ? tr ("Resume Queue") : tr ("Pause Queue"));
+  ui->pauseCallerQueueButton->setEnabled (available);
+  ui->abortCallerQueueButton->setEnabled (
+      m_standardCallerQueue.hasActiveCaller ());
+  ui->clearCallerQueueButton->setEnabled (waiting
+      || StandardCallerQueueModel::State::CollectingReplies
+           == m_standardCallerQueue.workflowState ());
+}
+
+void MainWindow::on_cbQueueReplies_toggled (bool enabled)
+{
+  if (enabled && standardCallerQueueAvailable ())
+    {
+      ui->callerQueueDockWidget->show ();
+      ui->callerQueueDockWidget->raise ();
+      if (!ui->cbAutoSeq->isChecked ())
+        showStatusMessage (
+            tr ("Automatic caller queue advancement requires Auto Seq."));
+    }
+  else
+    {
+      if (StandardCallerQueueModel::State::CollectingReplies
+          == m_standardCallerQueue.workflowState ())
+        m_standardCallerQueue.discardReplyBatch ();
+      if (m_standardCallerQueue.hasActiveCaller ())
+        {
+          // Queue replies is now inert, but the over-the-air QSO remains in
+          // the ordinary sequencer exactly as if it had been started by hand.
+          auto const active_call =
+              m_standardCallerQueue.activeCaller ()->callsign;
+          auto const was_paused = m_standardCallerQueue.isPaused ();
+          m_standardCallerQueue.removeCallsign (active_call);
+          m_standardCallerQueue.setPaused (was_paused);
+        }
+      m_standardQueueCqPeriod = QDateTime {};
+      m_standardQueueAdvancePending = false;
+      m_standardQueueWaitingForLog = false;
+      m_standardQueueStarted = false;
+      m_standardQueueFailureCheckPending = false;
+      m_standardQueueReportTransmissions = 0;
+      m_standardQueueResponseThisPeriod = false;
+      m_standardQueueDeferredActivation.clear ();
+    }
+  updateStandardCallerQueueUi ();
+}
+
+void MainWindow::on_pauseCallerQueueButton_toggled (bool paused)
+{
+  m_standardCallerQueue.setPaused (paused);
+  if (paused)
+    {
+      if (!m_standardCallerQueue.hasActiveCaller () && m_auto)
+        {
+          // Stop an unanswered CQ run even in the short idle gap between its
+          // decode completion and the next repeated transmission. A later
+          // explicit Enable Tx starts a fresh, unpaused run.
+          auto_tx_mode (false);
+        }
+      m_standardQueueFailureCheckPending = false;
+      m_standardQueueReportTransmissions = 0;
+      m_standardQueueResponseThisPeriod = false;
+      m_standardQueueDeferredActivation.clear ();
+    }
+  if (!paused && m_standardQueueStarted
+      && m_standardQueueDeferredActivation.isEmpty ()
+      && !m_standardCallerQueue.hasActiveCaller ()
+      && standardCallerQueueEnabled () && ui->cbAutoSeq->isChecked ()
+      && !m_logDlg->isVisible ()
+      && m_standardCallerQueue.activateHead ())
+    {
+      activateStandardQueuedCaller (true);
+    }
+  updateStandardCallerQueueUi ();
+}
+
+void MainWindow::on_clearCallerQueueButton_clicked ()
+{
+  if (StandardCallerQueueModel::State::CollectingReplies
+      == m_standardCallerQueue.workflowState ())
+    {
+      m_standardCallerQueue.discardReplyBatch ();
+      m_standardQueueCqPeriod = QDateTime {};
+    }
+  m_standardCallerQueue.clearWaiting ();
+  if (!m_standardCallerQueue.hasActiveCaller ())
+    {
+      if (m_auto) auto_tx_mode (false);
+      m_standardQueueStarted = false;
+    }
+  showStatusMessage (tr ("Caller queue cleared."));
+  updateStandardCallerQueueUi ();
+}
+
+void MainWindow::on_abortCallerQueueButton_clicked ()
+{
+  if (m_standardCallerQueue.hasActiveCaller ())
+    removeStandardCallerQueueRow (0);
+}
+
 void MainWindow::cease_auto_Tx_after_QSO ()
 {
+  if (m_standardCallerQueue.hasActiveCaller ()
+      && StandardCallerQueueModel::State::AwaitingLoggingCompletion
+           != m_standardCallerQueue.workflowState ())
+    {
+      markStandardCallerQueueQsoComplete (false);
+    }
   if (SpecOp::FOX != m_specOp
       && ui->cbAutoSeq->isVisible () && ui->cbAutoSeq->isEnabled () && ui->cbAutoSeq->isChecked ())
     {
@@ -9428,6 +10392,10 @@ void MainWindow::cease_auto_Tx_after_QSO ()
 
 void MainWindow::on_logQSOButton_clicked()                 //Log QSO button
 {
+  if (m_standardCallerQueue.hasActiveCaller ())
+    {
+      markStandardCallerQueueQsoComplete (true);
+    }
   if (!(m_config.repeat_Tx() && (m_mode=="MSK144" or m_mode=="Q65"))) {
     if (SpecOp::NA_VHF==m_specOp && m_mode=="FT4" && m_config.NCCC_Sprint()) {
       QTimer::singleShot (int(850.0*m_TRperiod), [=] {cease_auto_Tx_after_QSO ();});
@@ -10806,6 +11774,10 @@ void MainWindow::on_bandComboBox_activated (int index)
 
 void MainWindow::band_changed (Frequency f)
 {
+  if (f != m_freqNominal)
+    {
+      clearStandardCallerQueue (tr ("Caller queue cleared after a dial-frequency change."));
+    }
   QTimer::singleShot (1000, [=] {
       if (m_mode=="MSK144" && (!(m_currentBand=="6m" or m_currentBand=="4m" or m_currentBand=="2m")))
           ui->sbTR->setValue (m_settings->value ("TRPeriod_MSK144", 30).toInt());
@@ -10985,6 +11957,7 @@ void MainWindow::stopTuneATU()
 
 void MainWindow::on_stopTxButton_clicked()                    // Stop Tx
 {
+  pauseStandardCallerQueueForStop ();
   if (m_tune) stop_tuning ();
   if (m_auto and !m_tuneup) auto_tx_mode (false);
   m_btxok=false;
@@ -11206,6 +12179,7 @@ void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const&
           m_freqNominal = s.frequency () - m_astroCorrection.rx;
           if (old_freqNominal != m_freqNominal)
             {
+              clearStandardCallerQueue (tr ("Caller queue cleared after a dial-frequency change."));
               m_freqTxNominal = m_freqNominal;
               genCQMsg ();
             }
@@ -12615,6 +13589,24 @@ void MainWindow::on_cbAutoSeq_toggled(bool b)
 {
   ui->respondComboBox->setVisible((m_mode=="FT8" or m_mode=="FT4" or m_mode=="FST4"
       or m_mode=="Q65" or m_mode=="MSK144" or m_mode=="JT65" or m_mode=="JT9") and b);
+  if (standardCallerQueueEnabled ())
+    {
+      if (!b)
+        {
+          showStatusMessage (
+              tr ("Automatic caller queue advancement requires Auto Seq."));
+        }
+      else if (m_standardQueueStarted
+               && m_standardQueueDeferredActivation.isEmpty ()
+               && !m_standardCallerQueue.hasActiveCaller ()
+               && !m_standardCallerQueue.isPaused ()
+               && !m_logDlg->isVisible ()
+               && m_standardCallerQueue.activateHead ())
+        {
+          activateStandardQueuedCaller (true);
+        }
+    }
+  updateStandardCallerQueueUi ();
   check_button_color();
 }
 

@@ -1460,6 +1460,21 @@ When not checked you can view the calibration results.</string>
                      </widget>
                     </item>
                     <item>
+                     <widget class="QCheckBox" name="cbQueueReplies">
+                      <property name="toolTip">
+                       <string>Remember all valid replies to your CQ and work them one at a time.
+Only one standard FT8 signal is transmitted. When the queue is empty,
+transmission stops instead of automatically calling CQ again.</string>
+                      </property>
+                      <property name="accessibleDescription">
+                       <string>Remember all valid replies to your CQ and work them one at a time.</string>
+                      </property>
+                      <property name="text">
+                       <string>Queue replies</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
                      <widget class="QComboBox" name="respondComboBox">
                       <property name="toolTip">
                        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Select &lt;span style=&quot; font-weight:600;&quot;&gt;CQ: None&lt;/span&gt; to choose callers manually.&lt;/p&gt;&lt;p&gt;Select &lt;span style=&quot; font-weight:600;&quot;&gt;CQ: First&lt;/span&gt; to respond automatically to the first decoded reply to your CQ. &lt;/p&gt;&lt;p&gt;Select &lt;span style=&quot; font-weight:600;&quot;&gt;CQ: Max Dist&lt;/span&gt; to respond automatically to the reply yielding most points in the ARRL International Digital Contest, or in general to the most distant station, if its message has a valid grid.&lt;/p&gt;&lt;p&gt;Select &lt;span style=&quot; font-weight:600;&quot;&gt;CQ: Max dB&lt;/span&gt; to respond automatically to the the strongest station's reply to your CQ. &lt;/p&gt;&lt;p&gt;Select &lt;span style=&quot; font-weight:600;&quot;&gt;CQ: Min dB&lt;/span&gt; to respond automatically to the the weakest station's reply to your CQ. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
@@ -4491,6 +4506,130 @@ QPushButton[state=&quot;ok&quot;] {
    <addaction name="menuHelp"/>
   </widget>
   <widget class="QStatusBar" name="statusBar"/>
+  <widget class="QDockWidget" name="callerQueueDockWidget">
+   <property name="visible">
+    <bool>false</bool>
+   </property>
+   <property name="windowTitle">
+    <string>Caller Queue</string>
+   </property>
+   <property name="allowedAreas">
+    <set>Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea|Qt::BottomDockWidgetArea</set>
+   </property>
+   <property name="features">
+    <set>QDockWidget::DockWidgetClosable|QDockWidget::DockWidgetFloatable|QDockWidget::DockWidgetMovable</set>
+   </property>
+   <attribute name="dockWidgetArea">
+    <number>8</number>
+   </attribute>
+   <widget class="QWidget" name="callerQueueDockContents">
+    <layout class="QVBoxLayout" name="callerQueueDockLayout">
+     <property name="leftMargin">
+      <number>4</number>
+     </property>
+     <property name="topMargin">
+      <number>4</number>
+     </property>
+     <property name="rightMargin">
+      <number>4</number>
+     </property>
+     <property name="bottomMargin">
+      <number>4</number>
+     </property>
+     <item>
+      <widget class="QLabel" name="callerQueueStateLabel">
+       <property name="text">
+        <string>Queue replies disabled</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QTableView" name="callerQueueTableView">
+       <property name="minimumSize">
+        <size>
+         <width>420</width>
+         <height>90</height>
+        </size>
+       </property>
+       <property name="contextMenuPolicy">
+        <enum>Qt::CustomContextMenu</enum>
+       </property>
+       <property name="editTriggers">
+        <set>QAbstractItemView::NoEditTriggers</set>
+       </property>
+       <property name="alternatingRowColors">
+        <bool>true</bool>
+       </property>
+       <property name="selectionMode">
+        <enum>QAbstractItemView::SingleSelection</enum>
+       </property>
+       <property name="selectionBehavior">
+        <enum>QAbstractItemView::SelectRows</enum>
+       </property>
+       <property name="sortingEnabled">
+        <bool>false</bool>
+       </property>
+       <attribute name="horizontalHeaderStretchLastSection">
+        <bool>true</bool>
+       </attribute>
+       <attribute name="verticalHeaderVisible">
+        <bool>false</bool>
+       </attribute>
+      </widget>
+     </item>
+     <item>
+      <layout class="QHBoxLayout" name="callerQueueButtonLayout">
+       <item>
+        <widget class="QPushButton" name="pauseCallerQueueButton">
+         <property name="toolTip">
+          <string>Pause or resume automatic caller queue advancement.</string>
+         </property>
+         <property name="text">
+          <string>Pause Queue</string>
+         </property>
+         <property name="checkable">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="abortCallerQueueButton">
+         <property name="toolTip">
+          <string>Abort and remove the active queued caller, then pause the queue.</string>
+         </property>
+         <property name="text">
+          <string>Abort Active</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="callerQueueButtonSpacer">
+         <property name="orientation">
+          <enum>Qt::Horizontal</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>40</width>
+           <height>20</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+       <item>
+        <widget class="QPushButton" name="clearCallerQueueButton">
+         <property name="toolTip">
+          <string>Remove all waiting callers. The active QSO is not changed.</string>
+         </property>
+         <property name="text">
+          <string>Clear Queue</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+    </layout>
+   </widget>
+  </widget>
   <action name="actionExit">
    <property name="text">
     <string>Exit</string>
@@ -5395,6 +5534,7 @@ QPushButton[state=&quot;ok&quot;] {
   <tabstop>cbShMsgs</tabstop>
   <tabstop>cbFast9</tabstop>
   <tabstop>cbAutoSeq</tabstop>
+  <tabstop>cbQueueReplies</tabstop>
   <tabstop>cbTx6</tabstop>
   <tabstop>cbSWL</tabstop>
   <tabstop>pbBestSP</tabstop>
