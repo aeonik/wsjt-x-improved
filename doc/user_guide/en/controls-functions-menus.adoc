@@ -37,6 +37,11 @@ examples for configurations `FT8` and `Echo`:
 ==== View Menu
 image::view-menu.png[align="left",alt="View Menu"]
 
+*Caller Queue* shows or hides the dock used by
+<<QUEUE_REPLIES,Queue Replies>> in ordinary FT8 operation.  The dock
+lists the active and waiting callers and provides controls to pause,
+resume, reorder, remove, or clear queued callers.
+
 *Active Stations* displays a window that can help you to work the most
 distant stations, in particular for the distance-scored ARRL
 International Digital Contest.  Controls are provided to set the

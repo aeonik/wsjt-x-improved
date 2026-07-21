@@ -78,6 +78,85 @@ at the end of each QSO.  It is not intended that _WSJT-X_ should make
 fully automated QSOs.  Auto-sequencing is an operator aid, not an
 operator replacement.
 
+[[QUEUE_REPLIES]]
+=== Queue Replies
+
+*Queue replies* is available for ordinary FT8 operation when no
+Special Operating Activity is selected.  It remembers valid replies
+to your most recently transmitted CQ and lets you work the callers one
+at a time with standard FT8 messages and the normal QSO sequence.  It
+does not use Fox, Hound, or multistream operation.
+
+Check *Queue replies* before transmitting CQ.  Valid initial replies
+addressed to your call in the following decode batch are collected
+before any caller is selected, so several stations replying in the
+same receive period can all be retained.  The Caller Queue holds up to
+ten calls.  If it is full, additional replies are not queued and a
+status-bar message reports the overflow.  Repeated decodes from one
+caller in that batch update the caller's details without creating
+another entry.
+
+If a receive period contains no valid reply, CQ transmission repeats
+normally while *Enable Tx* remains active, subject to the existing Tx
+watchdog.  Once one or more replies are collected, repeated CQ
+transmission stops and the finite queue is worked or awaits selection.
+
+With *Auto Seq* enabled, any response-selector setting other than
+*CQ: None* activates a caller automatically after the complete decode
+batch has been processed.  *CQ: First* preserves decoder order;
+*CQ: Max Dist*, *CQ: Max dB*, and *CQ: Min dB* select the most distant,
+strongest, or weakest caller, respectively.  With *CQ: None*, callers
+are still queued, but you must activate the first caller yourself.
+Once a caller is activated, *Auto Seq* advances through the remaining
+queue unless the queue is paused.  If *Auto Seq* is disabled, the queue
+can collect callers but does not activate or advance them automatically.
+
+Open the *Caller Queue* dock from the *View* menu.  Its columns show
+callsign, grid, S/N, frequency offset, and age; the caller in the
+active QSO is highlighted separately from waiting callers.  The
+following controls are available:
+
+* Double-click a waiting caller, or select it and press *Enter*, to
+  activate it.  If another queued QSO is active, _WSJT-X_ asks before
+  aborting it and switching callers.  Activation is held while the
+  logging window is open.
+
+* Alt-double-click a waiting caller, or choose *Move to Top* from its
+  context menu, to move it to the head of the waiting queue.
+
+* Press *Delete*, or choose *Remove* from the context menu, to remove
+  the selected caller.  Removing the active caller aborts that QSO and
+  pauses the queue.
+
+* Click *Clear Queue* to remove all waiting callers without disturbing
+  an active QSO.
+
+* Click *Abort Active* to stop the active queued QSO and pause the
+  queue while retaining its waiting callers.
+
+* Click *Pause Queue* or *Resume Queue* to suspend or resume automatic
+  advancement.  *Halt Tx* and *Stop* also prevent automatic
+  advancement while preserving waiting callers.
+
+When the normal logging workflow closes, the next caller is activated
+whether you saved or canceled the log entry; logging policy and queue
+advancement are independent.  If a caller does not answer three
+report transmissions, that caller is skipped without being logged and
+the queue can advance to the next waiting caller.
+
+Waiting callers are cleared when you leave FT8, enable a Special
+Operating Activity, or change band or dial frequency.  An active QSO
+continues as an ordinary QSO but cannot advance to another caller.
+Changing an audio Rx or Tx frequency within the passband does not
+clear the queue.  Transmitting a new CQ starts a new finite run and
+discards callers left from the old run.  Disabling *Queue replies*
+stops collection and automatic advancement but does not interrupt the
+current QSO; existing waiting entries remain visible and inert.
+
+The queue is finite: after the last queued QSO, *Enable Tx* is turned
+off and _WSJT-X_ does not resume calling CQ.  The operator must
+explicitly enable transmission to start another CQ cycle.
+
 [[CONTEST_MSGS]]
 === Contest Messages
 

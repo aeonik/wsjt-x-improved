@@ -57,8 +57,8 @@ when you double-click on a message like `CQ nnn K1ABC FN42` your rig
 will QSY to the specified frequency so you can call the station at his
 specified response frequency.
 
-* Checkboxes at bottom center of the main window control special
-features for particular operating modes:
+* Controls at bottom center of the main window select special features
+for particular operating modes:
 
 ** *Sh* enables shorthand messages in JT4, JT65, Q65, and MSK144 modes
 
@@ -66,8 +66,17 @@ features for particular operating modes:
 
 ** *Auto Seq* enables auto-sequencing of Tx messages
 
-** *Call 1st* enables automatic response to the first decoded
-responder to your CQ
+** The *CQ:* response selector controls automatic response to callers.
+*CQ: First* selects the first decoded responder; the other settings
+select no caller or select by distance or signal strength, as labeled.
+
+** *Queue replies* remembers up to ten valid replies to the most recent
+ordinary FT8 CQ.  With *Auto Seq*, any *CQ:* selector other than
+*CQ: None* starts the queue automatically using the selected First,
+Max Dist, Max dB, or Min dB ordering.  *CQ: None* waits for manual
+selection.  Unanswered CQs continue normally under the Tx watchdog;
+CQ transmission stops when replies are collected.  See
+<<QUEUE_REPLIES,Queue Replies>>.
 
 ** *Tx6* toggles between two types of shorthand messages in JT4 and
     Q65 modes

@@ -1,0 +1,75 @@
+// Status=edited
+= Standard FT8 Caller Queue: Implementation Note
+
+== Scope and model
+
+The standard caller queue applies only to ordinary FT8 operation with
+no Special Operating Activity selected.  It always activates the
+existing one-signal FT8 QSO machinery; it does not introduce a new
+message type, waveform, logging path, or network-reporting path.
+
+The implementation reuses only the generic concepts proven by the Fox
+queue: a capacity of ten callers, duplicate suppression, display,
+move-to-top, removal, clearing, and transfer from waiting to active
+state.  Standard operation does not consume `m_houndQueue`.  Its
+callers are stored in a separate typed model containing callsign,
+grid, decoded message, S/N, DT, DF, transmit parity, and first/last
+heard times.  Consequently no fixed-column Fox record, Fox sequence,
+Fox waveform generator, or Fox logging state enters the standard
+queue path.
+
+== Decode-batch collection
+
+An actually transmitted normal CQ arms collection for its immediately
+following receive period.  Eligible replies are accumulated and
+deduplicated while decoded lines are processed, without changing the
+current QSO state.  They are committed to the waiting model only at
+the final `nzhsym == 50` `decodeDone()` batch boundary.  This preserves
+all replies before the configured First, Max Dist, Max dB, or Min dB
+ordering is applied, and prevents activation of one reply from hiding
+later replies in the same period.
+
+Collection uses the existing parsed-message semantics and normal
+`CQ: First` eligibility rules, narrowed to initial grid, report, or
+bare two-callsign replies addressed to this station.  A repeat decode
+within the batch refreshes the stored details while retaining decoder
+order.  The active caller and calls already completed in the current
+run are not re-enqueued.  Capacity overflow is reported to the
+operator instead of being silently discarded.
+
+== Normal QSO activation
+
+Activating a typed queue entry restores its decoded attributes and
+enters the normal `processMessage()` path, the same path used for an
+operator double-click on the original reply.  Normal code therefore
+sets DX Call and Grid, signal report, Rx DF, and transmit parity,
+generates standard messages, and applies the existing Hold Tx Freq,
+Tx DF, and Auto Seq controls.  The canonical normal logging completion
+path signals queue advancement, and advancement is deferred until any
+log dialog has closed.  Saving or canceling that dialog changes
+logging only, not the decision to continue the queue.
+
+== Bounded progression
+
+Only one active caller exists and only one standard FT8 waveform is
+transmitted in a period.  Automatic initial activation requires Auto
+Seq and any CQ response selector other than None.  The First, Max Dist,
+Max dB, and Min dB selectors determine which collected caller is first;
+later automatic advancement also requires Auto Seq and an enabled,
+unpaused queue.  Pausing, stopping, or halting transmission preserves
+waiting callers and blocks advancement.  A caller is skipped after
+three unanswered report transmissions, using the same transition to
+the next waiting caller without logging the incomplete QSO.
+
+Before any reply is collected, an unanswered CQ repeats through the
+ordinary Enable Tx and Tx-watchdog behavior.  Collecting one or more
+eligible replies stops CQ transmission and bounds the run by those
+replies and the ten-entry capacity.  Completion, failure, or removal
+consumes an active caller exactly once.  When no waiting caller remains,
+transmission is disabled and the state returns to idle; no transition
+automatically resumes CQ.  Mode, Special Operating Activity, band, or
+dial-frequency changes clear queue metadata while leaving any
+underlying active contact in the ordinary QSO sequencer.  Explicitly
+starting another CQ begins a fresh finite run.  Disabling Queue replies
+detaches the active queue marker and leaves displayed waiting entries
+inert, without interrupting the ordinary QSO.
