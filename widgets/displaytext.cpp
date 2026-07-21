@@ -259,7 +259,8 @@ void DisplayText::new_period ()
   disconnect (&alertsTimer, &QTimer::timeout, this, &DisplayText::AudioAlerts);
   if((m_config->alert_Enabled()) && ((m_config->alert_DXCC()) || (m_config->alert_DXCCOB()) || (m_config->alert_Grid()) ||
      (m_config->alert_GridOB()) || (m_config->alert_Continent()) || (m_config->alert_ContinentOB()) || (m_config->alert_CQZ()) ||
-     (m_config->alert_CQZOB()) || (m_config->alert_ITUZ()) || (m_config->alert_ITUZOB()) || (m_config->alert_CQ()))) {
+     (m_config->alert_CQZOB()) || (m_config->alert_ITUZ()) || (m_config->alert_ITUZOB()) ||
+     (m_config->alert_CQ()) || (m_config->alert_MyCall()))) {
       connect (&alertsTimer, &QTimer::timeout, this, &DisplayText::AudioAlerts);
       alertsTimer.setSingleShot (true);
       alertsTimer.start (1000);
@@ -902,7 +903,8 @@ void DisplayText::AudioAlerts()
 #ifdef WIN32
   if(m_config->alert_Enabled()) {
         QAudioOutput info(QAudioDeviceInfo::defaultOutputDevice());
-        QString binPath = QCoreApplication::applicationDirPath();
+        QString audioPath = QCoreApplication::applicationDirPath()
+            + "/sounds" + m_config->voicesPath() + "/";
         QAudioFormat format;
         format.setCodec("audio/pcm");
         format.setSampleRate (48000);
@@ -914,7 +916,8 @@ void DisplayText::AudioAlerts()
         connect(audio, SIGNAL(stateChanged(QAudio::State)), this, SLOT(handleStateChanged(QAudio::State)));
 #else
   if(m_config->alert_Enabled()) {
-        QString binPath = QCoreApplication::applicationDirPath();
+        QString audioPath = QCoreApplication::applicationDirPath()
+            + "/sounds" + m_config->voicesPath() + "/";
 #endif
         QFile *effect2 = new QFile(this);
         QFile *effect3 = new QFile(this);
@@ -928,18 +931,18 @@ void DisplayText::AudioAlerts()
         QFile *effect11 = new QFile(this);
         QFile *effect12 = new QFile(this);
         QFile *effect13 = new QFile(this);
-        effect2->setFileName(QString("%1/%2").arg(binPath, "/sounds/MyCall.wav"));
-        effect3->setFileName(QString("%1/%2").arg(binPath, "/sounds/DXCC.wav"));
-        effect4->setFileName(QString("%1/%2").arg(binPath, "/sounds/DXCCOnBand.wav"));
-        effect5->setFileName(QString("%1/%2").arg(binPath, "/sounds/Continent.wav"));
-        effect6->setFileName(QString("%1/%2").arg(binPath, "/sounds/ContinentOnBand.wav"));
-        effect7->setFileName(QString("%1/%2").arg(binPath, "/sounds/CQZone.wav"));
-        effect8->setFileName(QString("%1/%2").arg(binPath, "/sounds/CQZoneOnBand.wav"));
-        effect9->setFileName(QString("%1/%2").arg(binPath, "/sounds/ITUZone.wav"));
-        effect10->setFileName(QString("%1/%2").arg(binPath, "/sounds/ITUZoneOnBand.wav"));
-        effect11->setFileName(QString("%1/%2").arg(binPath, "/sounds/Grid.wav"));
-        effect12->setFileName(QString("%1/%2").arg(binPath, "/sounds/GridOnBand.wav"));
-        effect13->setFileName(QString("%1/%2").arg(binPath, "/sounds/CQ.wav"));
+        effect2->setFileName(audioPath + "MyCall.wav");
+        effect3->setFileName(audioPath + "DXCC.wav");
+        effect4->setFileName(audioPath + "DXCCOnBand.wav");
+        effect5->setFileName(audioPath + "Continent.wav");
+        effect6->setFileName(audioPath + "ContinentOnBand.wav");
+        effect7->setFileName(audioPath + "CQZone.wav");
+        effect8->setFileName(audioPath + "CQZoneOnBand.wav");
+        effect9->setFileName(audioPath + "ITUZone.wav");
+        effect10->setFileName(audioPath + "ITUZoneOnBand.wav");
+        effect11->setFileName(audioPath + "Grid.wav");
+        effect12->setFileName(audioPath + "GridOnBand.wav");
+        effect13->setFileName(audioPath + "CQ.wav");
         static int startIndex = 0;
         int nextStartIndex = startIndex +1;
         switch (startIndex) {
@@ -950,7 +953,7 @@ void DisplayText::AudioAlerts()
                 effect2->open(QIODevice::ReadOnly);
                 audio->start(effect2);
 #else
-                QSound::play(binPath + "/sounds/MyCall.wav");  // for Linux and macOS
+                QSound::play(audioPath + "MyCall.wav");  // for Linux and macOS
 #endif
 
                 play_MyCall = false;
@@ -968,7 +971,7 @@ void DisplayText::AudioAlerts()
                 effect3->open(QIODevice::ReadOnly);
                 audio->start(effect3);
 #else
-                QSound::play(binPath + "/sounds/DXCC.wav");  // for Linux and macOS
+                QSound::play(audioPath + "DXCC.wav");  // for Linux and macOS
 #endif
 
                 play_DXCC = false;
@@ -986,7 +989,7 @@ void DisplayText::AudioAlerts()
                 effect4->open(QIODevice::ReadOnly);
                 audio->start(effect4);
 #else
-                QSound::play(binPath + "/sounds/DXCCOnBand.wav");  // for Linux and macOS
+                QSound::play(audioPath + "DXCCOnBand.wav");  // for Linux and macOS
 #endif
 
                 play_DXCCOB = false;
@@ -1004,7 +1007,7 @@ void DisplayText::AudioAlerts()
                 effect5->open(QIODevice::ReadOnly);
                 audio->start(effect5);
 #else
-                QSound::play(binPath + "/sounds/Continent.wav");  // for Linux and macOS
+                QSound::play(audioPath + "Continent.wav");  // for Linux and macOS
 #endif
                 play_Continent = false;
                 play_ContinentOB = false;
@@ -1024,7 +1027,7 @@ void DisplayText::AudioAlerts()
                 effect6->open(QIODevice::ReadOnly);
                 audio->start(effect6);
 #else
-                QSound::play(binPath + "/sounds/ContinentOnBand.wav");  // for Linux and macOS
+                QSound::play(audioPath + "ContinentOnBand.wav");  // for Linux and macOS
 #endif
                 play_ContinentOB = false;
                 play_GridOB = false;
@@ -1043,7 +1046,7 @@ void DisplayText::AudioAlerts()
                 effect7->open(QIODevice::ReadOnly);
                 audio->start(effect7);
 #else
-                QSound::play(binPath + "/sounds/CQZone.wav");  // for Linux and macOS
+                QSound::play(audioPath + "CQZone.wav");  // for Linux and macOS
 #endif
                 play_CQZ = false;
                 play_CQZOB = false;
@@ -1060,7 +1063,7 @@ void DisplayText::AudioAlerts()
                 effect8->open(QIODevice::ReadOnly);
                 audio->start(effect8);
 #else
-                QSound::play(binPath + "/sounds/CQZoneOnBand.wav");  // for Linux and macOS
+                QSound::play(audioPath + "CQZoneOnBand.wav");  // for Linux and macOS
 #endif
                 play_CQZOB = false;
                 alertsTimer.start (1800);
@@ -1076,7 +1079,7 @@ void DisplayText::AudioAlerts()
                 effect9->open(QIODevice::ReadOnly);
                 audio->start(effect9);
 #else
-                QSound::play(binPath + "/sounds/ITUZone.wav");  // for Linux and macOS
+                QSound::play(audioPath + "ITUZone.wav");  // for Linux and macOS
 #endif
                 play_ITUZ = false;
                 play_ITUZOB = false;
@@ -1094,7 +1097,7 @@ void DisplayText::AudioAlerts()
                 effect10->open(QIODevice::ReadOnly);
                 audio->start(effect10);
 #else
-                QSound::play(binPath + "/sounds/ITUZoneOnBand.wav");  // for Linux and macOS
+                QSound::play(audioPath + "ITUZoneOnBand.wav");  // for Linux and macOS
 #endif
                 play_ITUZOB = false;
                 play_GridOB = false;
@@ -1111,7 +1114,7 @@ void DisplayText::AudioAlerts()
                 effect11->open(QIODevice::ReadOnly);
                 audio->start(effect11);
 #else
-                QSound::play(binPath + "/sounds/Grid.wav");  // for Linux and macOS
+                QSound::play(audioPath + "Grid.wav");  // for Linux and macOS
 #endif
                 play_Grid = false;
                 play_GridOB = false;
@@ -1128,7 +1131,7 @@ void DisplayText::AudioAlerts()
                 effect12->open(QIODevice::ReadOnly);
                 audio->start(effect12);
 #else
-                QSound::play(binPath + "/sounds/GridOnBand.wav");  // for Linux and macOS
+                QSound::play(audioPath + "GridOnBand.wav");  // for Linux and macOS
 #endif
                 play_GridOB = false;
                 alertsTimer.start (1500);
@@ -1144,7 +1147,7 @@ void DisplayText::AudioAlerts()
                 effect13->open(QIODevice::ReadOnly);
                 audio->start(effect13);
 #else
-                QSound::play(binPath + "/sounds/CQ.wav");  // for Linux and macOS
+                QSound::play(audioPath + "CQ.wav");  // for Linux and macOS
 #endif
                 play_CQ = false;
                 alertsTimer.start (1000);

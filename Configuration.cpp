@@ -135,16 +135,21 @@
 #include <cmath>
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QCursor>
 #include <QMetaType>
 #include <QList>
 #include <QPair>
 #include <QVariant>
 #include <QSettings>
+#include <QAudio>
 #include <QAudioDeviceInfo>
 #include <QAudioInput>
+#include <QAudioOutput>
+#include <QSound>
 #include <QDialog>
 #include <QAction>
+#include <QFile>
 #include <QFileDialog>
 #include <QDir>
 #include <QTemporaryFile>
@@ -163,6 +168,9 @@
 #include <QFontDialog>
 #include <QComboBox>
 #include <QScopedPointer>
+#include <QSet>
+#include <QSignalBlocker>
+#include <QTextStream>
 #include <QNetworkInterface>
 #include <QHostInfo>
 #include <QHostAddress>
@@ -675,6 +683,10 @@ private:
   Q_SLOT void on_Territory4_editingFinished ();
   Q_SLOT void on_highlight_orange_callsigns_editingFinished ();
   Q_SLOT void on_highlight_blue_callsigns_editingFinished ();
+  Q_SLOT void on_voices_combo_box_currentIndexChanged (int);
+  Q_SLOT void on_pb_test_alerts_clicked (bool);
+  void read_voices ();
+  void read_voicesPath ();
 
   // typenames used as arguments must match registered type names :(
   Q_SIGNAL void start_transceiver (unsigned seqeunce_number) const;
@@ -756,6 +768,7 @@ private:
   bool alternate_erase_button_;
   bool show_country_names_;
   int LotW_days_since_upload_;
+  int voice_;
 
   TransceiverFactory::ParameterPack rig_params_;
   TransceiverFactory::ParameterPack saved_rig_params_;
@@ -822,6 +835,7 @@ private:
   QString hamlib_backed_up_;
   QString cloudLogApiUrl_;
   QString cloudLogApiKey_;
+  QString voicesPath_;
 
   QString OTPUrl_;
   QString OTPSeed_;
@@ -1478,6 +1492,11 @@ QString Configuration::highlight_blue_callsigns() const
   return m_->highlight_blue_callsigns_;
 }
 
+QString Configuration::voicesPath() const
+{
+  return m_->voicesPath_;
+}
+
 auto Configuration::special_op_id () const -> SpecialOperatingActivity
 {
   return m_->bSpecialOp_ ? static_cast<SpecialOperatingActivity> (m_->SelectedActivity_) : SpecialOperatingActivity::NONE;
@@ -1639,6 +1658,7 @@ Configuration::impl::impl (Configuration * self, QNetworkAccessManager * network
   , alternate_erase_button_ {false}
   , show_country_names_ {false}
   , LotW_days_since_upload_ {0}
+  , voice_ {0}
   , last_port_type_ {TransceiverFactory::Capabilities::none}
   , rig_is_dummy_ {false}
   , rig_active_ {false}
@@ -2510,6 +2530,8 @@ void Configuration::impl::read_settings ()
   alert_DXcall_ = settings_->value("alert_DXcall",false).toBool ();
   alert_QSYmessage_ = settings_->value("alert_QSYmessage",false).toBool ();
   alert_Enabled_ = settings_->value("alert_Enabled",false).toBool ();
+  voice_ = settings_->value ("Voice", 0).toInt ();
+  read_voices ();
 #ifdef WIN32
   QTimer::singleShot (2500, [=] {display_file_information ();});
 #else
@@ -2763,6 +2785,7 @@ void Configuration::impl::write_settings ()
   settings_->setValue ("alert_DXcall", alert_DXcall_);
   settings_->setValue ("alert_QSYmessage", alert_QSYmessage_);
   settings_->setValue ("alert_Enabled", alert_Enabled_);
+  settings_->setValue ("Voice", voice_);
   settings_->sync ();
 }
 
@@ -4667,6 +4690,99 @@ void Configuration::impl::on_highlight_orange_callsigns_editingFinished ()
 void Configuration::impl::on_highlight_blue_callsigns_editingFinished ()
 {
   ui_->highlight_blue_callsigns->setText (ui_->highlight_blue_callsigns->text ().toUpper ());
+}
+
+void Configuration::impl::on_voices_combo_box_currentIndexChanged (int index)
+{
+  if (index < 0)
+    {
+      return;
+    }
+
+  voice_ = index;
+  read_voicesPath ();
+}
+
+void Configuration::impl::read_voices ()
+{
+  QSignalBlocker const blocker {ui_->voices_combo_box};
+  ui_->voices_combo_box->clear ();
+  ui_->voices_combo_box->addItem (tr ("default"), QString {});
+
+  auto const voice_list = QDir {QCoreApplication::applicationDirPath ()}
+    .filePath ("sounds/voices.dat");
+  QFile file {voice_list};
+  if (file.open (QIODevice::ReadOnly | QIODevice::Text))
+    {
+      QTextStream stream {&file};
+      QSet<QString> paths;
+      paths.insert (QString {});
+
+      while (!stream.atEnd ())
+        {
+          auto const line = stream.readLine ().trimmed ();
+          if (line.isEmpty () || line.startsWith ('#'))
+            {
+              continue;
+            }
+
+          auto const separator = line.indexOf ('|');
+          if (separator <= 0 || separator == line.size () - 1)
+            {
+              continue;
+            }
+
+          auto path = line.left (separator).trimmed ();
+          auto const description = line.mid (separator + 1).trimmed ();
+          if (description.isEmpty ())
+            {
+              continue;
+            }
+          if (!path.startsWith ('/'))
+            {
+              path.prepend ('/');
+            }
+          path = QDir::cleanPath (path);
+          if (paths.contains (path))
+            {
+              continue;
+            }
+
+          paths.insert (path);
+          ui_->voices_combo_box->addItem (description, path);
+        }
+    }
+
+  voice_ = qBound (0, voice_, ui_->voices_combo_box->count () - 1);
+  ui_->voices_combo_box->setCurrentIndex (voice_);
+  read_voicesPath ();
+}
+
+void Configuration::impl::read_voicesPath ()
+{
+  voicesPath_ = ui_->voices_combo_box->currentData ().toString ();
+}
+
+void Configuration::impl::on_pb_test_alerts_clicked (bool)
+{
+  read_voicesPath ();
+  auto const audio_path = QCoreApplication::applicationDirPath () + "/sounds" + voicesPath_ + '/';
+#ifdef WIN32
+  QAudioFormat format;
+  format.setCodec ("audio/pcm");
+  format.setSampleRate (48000);
+  format.setChannelCount (1);
+  format.setSampleSize (16);
+  format.setSampleType (QAudioFormat::SignedInt);
+  auto audio = new QAudioOutput {format, this};
+  auto effect = new QFile {audio_path + "Testing123.wav", this};
+  if (effect->open (QIODevice::ReadOnly))
+    {
+      audio->start (effect);
+    }
+#else
+  QSound::play (audio_path + "Testing123.wav");
+#endif
 }
 
 bool Configuration::impl::have_rig ()

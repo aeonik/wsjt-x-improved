@@ -291,6 +291,14 @@ namespace
   constexpr int default_rx_audio_buffer_frames {-1}; // lets Qt decide
   constexpr int default_tx_audio_buffer_frames {-1}; // lets Qt decide
 
+  QString alert_sound_path (Configuration const& config,
+                            QString const& file_name)
+  {
+    auto const directory = QCoreApplication::applicationDirPath ()
+        + "/sounds" + config.voicesPath ();
+    return QDir {directory}.filePath (file_name);
+  }
+
   bool message_is_73 (int type, QStringList const& msg_parts)
   {
     return type >= 0
@@ -1778,7 +1786,6 @@ void MainWindow::readSettings()
 #ifdef WIN32
   if (m_config.alert_Enabled()) {  // testing and initializing the default audio device for playing audible alerts
       QAudioOutput info(QAudioDeviceInfo::defaultOutputDevice());
-      QString binPath = QCoreApplication::applicationDirPath();
       QAudioFormat format;
       format.setCodec("audio/pcm");
       format.setSampleRate (48000);
@@ -1788,7 +1795,7 @@ void MainWindow::readSettings()
       QAudioOutput* audio;
       audio = new QAudioOutput(format, this);
       QFile *effect = new QFile(this);
-      effect->setFileName(QString("%1/%2").arg(binPath, "/sounds/Testing.wav"));
+      effect->setFileName(alert_sound_path (m_config, "Testing123.wav"));
       effect->open(QIODevice::ReadOnly);
       audio->start(effect);
   }
@@ -2922,7 +2929,6 @@ void MainWindow::fastSink(qint64 frames)
         if ((m_config.alert_Enabled()) && (m_config.alert_DXcall()) && (play_DXcall) && (m_hisCall!="")) {
 #ifdef WIN32
             QAudioOutput info(QAudioDeviceInfo::defaultOutputDevice());
-            QString binPath = QCoreApplication::applicationDirPath();
             QAudioFormat format;
             format.setCodec("audio/pcm");
             format.setSampleRate (48000);
@@ -2933,12 +2939,11 @@ void MainWindow::fastSink(qint64 frames)
             audio = new QAudioOutput(format, this);
             connect(audio, SIGNAL(stateChanged(QAudio::State)), this, SLOT(handleStateChanged(QAudio::State)));
             QFile *effect1 = new QFile(this);
-            effect1->setFileName(QString("%1/%2").arg(binPath, "/sounds/DXcall.wav"));
+            effect1->setFileName(alert_sound_path (m_config, "DXcall.wav"));
             effect1->open(QIODevice::ReadOnly);
             audio->start(effect1);
 #else
-            QString binPath = QCoreApplication::applicationDirPath();
-            QSound::play(binPath + "/sounds/DXcall.wav");  // for Linux and macOS
+            QSound::play(alert_sound_path (m_config, "DXcall.wav"));  // for Linux and macOS
 #endif
             play_DXcall = false;
         }
@@ -6396,7 +6401,6 @@ void MainWindow::readFromStdout()                             //readFromStdout
           if ((m_config.alert_Enabled()) && (m_config.alert_DXcall()) && (play_DXcall) && (m_hisCall!="")) {
 #ifdef WIN32
               QAudioOutput info(QAudioDeviceInfo::defaultOutputDevice());
-              QString binPath = QCoreApplication::applicationDirPath();
               QAudioFormat format;
               format.setCodec("audio/pcm");
               format.setSampleRate (48000);
@@ -6407,12 +6411,11 @@ void MainWindow::readFromStdout()                             //readFromStdout
               audio = new QAudioOutput(format, this);
               connect(audio, SIGNAL(stateChanged(QAudio::State)), this, SLOT(handleStateChanged(QAudio::State)));
               QFile *effect1 = new QFile(this);
-              effect1->setFileName(QString("%1/%2").arg(binPath, "/sounds/DXcall.wav"));
+              effect1->setFileName(alert_sound_path (m_config, "DXcall.wav"));
               effect1->open(QIODevice::ReadOnly);
               audio->start(effect1);
 #else
-              QString binPath = QCoreApplication::applicationDirPath();
-              QSound::play(binPath + "/sounds/DXcall.wav");  // for Linux and macOS
+              QSound::play(alert_sound_path (m_config, "DXcall.wav"));  // for Linux and macOS
 #endif
               play_DXcall = false;
           }
@@ -9431,7 +9434,6 @@ void MainWindow::mousePressEvent(QMouseEvent *event)    // mouse press events
 #ifdef WIN32
   if (ui->pbBandHopping->hasFocus() && event->button() & Qt::RightButton) {
       QAudioOutput info(QAudioDeviceInfo::defaultOutputDevice());
-      QString binPath = QCoreApplication::applicationDirPath();
       QAudioFormat format;
       format.setCodec("audio/pcm");
       format.setSampleRate (48000);
@@ -9441,14 +9443,13 @@ void MainWindow::mousePressEvent(QMouseEvent *event)    // mouse press events
       QAudioOutput* audio;
       audio = new QAudioOutput(format, this);
       QFile *effect = new QFile(this);
-      effect->setFileName(QString("%1/%2").arg(binPath, "/sounds/Testing_long.wav"));
+      effect->setFileName(alert_sound_path (m_config, "Testing_long.wav"));
       effect->open(QIODevice::ReadOnly);
       audio->start(effect);
   }
 #else
   if (ui->pbBandHopping->hasFocus() && event->button() & Qt::RightButton) {
-      QString binPath = QCoreApplication::applicationDirPath();
-      QSound::play(binPath + "/sounds/Testing_long.wav");  // for Linux and macOS
+      QSound::play(alert_sound_path (m_config, "Testing_long.wav"));  // for Linux and macOS
   }
 #endif
   ui->pbBandHopping->clearFocus();
@@ -16314,7 +16315,6 @@ void MainWindow::alertQSYmessage ()
 {
 #ifdef WIN32
   QAudioOutput info(QAudioDeviceInfo::defaultOutputDevice());
-  QString binPath = QCoreApplication::applicationDirPath();
   QAudioFormat format;
   format.setCodec("audio/pcm");
   format.setSampleRate (48000);
@@ -16325,11 +16325,10 @@ void MainWindow::alertQSYmessage ()
   audio = new QAudioOutput(format, this);
   connect(audio, SIGNAL(stateChanged(QAudio::State)), this, SLOT(handleStateChanged(QAudio::State)));
   QFile *effect1 = new QFile(this);
-  effect1->setFileName(QString("%1/%2").arg(binPath, "/sounds/Message.wav"));
+  effect1->setFileName(alert_sound_path (m_config, "Message.wav"));
   effect1->open(QIODevice::ReadOnly);
   audio->start(effect1);
 #else
-  QString binPath = QCoreApplication::applicationDirPath();
-  QSound::play(binPath + "/sounds/Message.wav");  // for Linux and macOS
+  QSound::play(alert_sound_path (m_config, "Message.wav"));  // for Linux and macOS
 #endif
 }

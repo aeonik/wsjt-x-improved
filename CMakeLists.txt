@@ -1558,6 +1558,15 @@ else ()
 endif ()
 target_link_libraries (wsjtx Qt5::SerialPort wsjt_cxx wsjt_qt wsjt_qtmm ${FFTW3_LIBRARIES} ${LIBM_LIBRARIES})
 
+# The alert player resolves sounds relative to the running executable.  Keep a
+# complete copy beside development builds as well as in installed packages.
+add_custom_command (TARGET wsjtx POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+    "${PROJECT_SOURCE_DIR}/sounds"
+    "$<TARGET_FILE_DIR:wsjtx>/sounds"
+  COMMENT "Copying alert sounds for wsjtx"
+  )
+
 # make a library for WSJT-X UDP servers
 # add_library (wsjtx_udp SHARED ${UDP_library_CXXSRCS})
 add_library (wsjtx_udp-static STATIC ${UDP_library_CXXSRCS})
