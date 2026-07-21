@@ -12,6 +12,8 @@
 #include <QProgressBar>
 #include <QTimer>
 #include <QDateTime>
+
+#include <functional>
 #include <QList>
 #include <QAudioDeviceInfo>
 #include <QScopedPointer>
@@ -908,6 +910,12 @@ private:
     quint32 planned_tx_df {0};
     bool planned_split {false};
     Frequency planned_tx_dial {0};
+    QString prior_mode;
+    Frequency prior_dial_frequency {0};
+    quint32 prior_rx_df {0};
+    quint32 prior_tx_df {0};
+    bool prior_split {false};
+    Frequency prior_tx_dial {0};
   };
   QHash<QString, QDateTime> m_externalDecodeActions;
   QHash<QString, ExternalDecodeRecord> m_externalDecodeLines;
@@ -941,8 +949,8 @@ private:
   void pskPost(DecodedText const& decodedtext);
   void displayDialFrequency ();
   void transmitDisplay (bool);
-  void processMessage(DecodedText const& message, Qt::KeyboardModifiers = Qt::NoModifier
-                      , bool allow_auto_enable = true, bool preserve_tx_df = false);
+  QString processMessage(DecodedText const& message, Qt::KeyboardModifiers = Qt::NoModifier
+                         , bool allow_auto_enable = true, bool preserve_tx_df = false);
   void replyToCQ (QTime, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode, QString const& message_text, bool low_confidence, quint8 modifiers, bool trusted_unicast, QString const& external_action_id, bool external_quick_call);
   void externalDecode (QString const& action_id, QString const& source
                        , Frequency dial_frequency, QString const& protocol_mode
@@ -953,6 +961,9 @@ private:
                        , bool station_prepare_requested);
   void externalTxPlan (QString const& action_id, Frequency dial_frequency
                        , QString const& protocol_mode, quint32 requested_tx_df);
+  void rollbackExternalStationState (
+    ExternalDecodeRecord const& record, quint64 generation
+    , std::function<void (bool, QString const&)> const& completion);
   void locationChange(QString const& location);
   void replayDecodes ();
   void postDecode (bool is_new, QString const& message);

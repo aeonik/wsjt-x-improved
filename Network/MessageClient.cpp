@@ -811,3 +811,25 @@ void MessageClient::external_tx_plan_ack (QString const& action_id, bool accepte
       m_->send_message (out, message, true, true);
     }
 }
+
+void MessageClient::external_reply_ack (QString const& action_id, bool accepted
+                                         , QString const& reason
+                                         , bool quick_call_requested
+                                         , bool tx_enabled, bool auto_enabled
+                                         , Frequency dial_frequency
+                                         , QString const& protocol_mode
+                                         , quint32 applied_rx_df
+                                         , quint32 applied_tx_df)
+{
+  if (m_->server_port_ && !m_->server_.isNull ())
+    {
+      QByteArray message;
+      NetworkMessage::Builder out {
+        &message, NetworkMessage::ExternalReplyAck, m_->id_, m_->schema_};
+      out << action_id.toUtf8 () << accepted << reason.toUtf8 ()
+          << quick_call_requested << tx_enabled << auto_enabled
+          << dial_frequency << protocol_mode.toUtf8 ()
+          << applied_rx_df << applied_tx_df;
+      m_->send_message (out, message, true, true);
+    }
+}

@@ -618,6 +618,28 @@
  *      Reports the actual logical and CAT state reached for an
  *      ExternalTxPlan. An accepted plan remains passive; the matching Reply
  *      is still required before native Quick Call may enable transmission.
+ *
+ * ExternalReplyAck Out  21                     quint32
+ *                         Id (unique key)        utf8
+ *                         Action Id              utf8
+ *                         Accepted               bool
+ *                         Reason                 utf8
+ *                         Quick Call Requested   bool
+ *                         Tx Enabled              bool
+ *                         Auto                    bool
+ *                         Dial Frequency (Hz)     quint64
+ *                         Protocol Mode           utf8
+ *                         Applied Rx DF           quint32
+ *                         Applied Tx DF           quint32
+ *
+ *      Reports the result of processing an action-bound Reply. For Quick Call,
+ *      Accepted is true only when normal WSJT-X message handling reached the
+ *      Enable Tx state. For a passive action it means the selected decode was
+ *      processed while Tx Enabled and Auto remain false. Native message and
+ *      station safety rules are not bypassed; Reason describes a refusal. If
+ *      station preparation already changed CAT state, a rejected result is
+ *      deferred until rollback converges or times out, and the state fields
+ *      describe the final observed state.
  */
 
 #include <QDataStream>
@@ -654,6 +676,7 @@ namespace NetworkMessage
       ExternalDecodeAck,
       ExternalTxPlan,
       ExternalTxPlanAck,
+      ExternalReplyAck,
       maximum_message_type_     // ONLY add new message types
                                 // immediately before here
     };

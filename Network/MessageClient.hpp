@@ -97,6 +97,12 @@ public:
                                     , QString const& protocol_mode, quint32 applied_rx_df
                                     , quint32 applied_tx_df, bool split
                                     , Frequency tx_dial_frequency);
+  Q_SLOT void external_reply_ack (QString const& action_id, bool accepted
+                                  , QString const& reason, bool quick_call_requested
+                                  , bool tx_enabled, bool auto_enabled
+                                  , Frequency dial_frequency
+                                  , QString const& protocol_mode, quint32 applied_rx_df
+                                  , quint32 applied_tx_df);
 
   // this signal is emitted if the server has requested a decode
   // window clear action

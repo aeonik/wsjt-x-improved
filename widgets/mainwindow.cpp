@@ -8028,13 +8028,13 @@ void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
   }
 }
 
-void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifiers modifiers
-                                 , bool allow_auto_enable, bool preserve_tx_df)
+QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifiers modifiers
+                                    , bool allow_auto_enable, bool preserve_tx_df)
 {
   if (!allow_auto_enable && (m_auto || m_transmitting || m_tune || m_tx_when_ready))
     {
       m_bDoubleClicked = false;
-      return;
+      return QStringLiteral ("WSJT-X transmit state is not passive");
     }
   // decode keyboard modifiers we are interested in
   auto shift = modifiers.testFlag (Qt::ShiftModifier);
@@ -8042,13 +8042,15 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
   auto auto_seq = ui->cbAutoSeq->isVisible () && ui->cbAutoSeq->isEnabled () && ui->cbAutoSeq->isChecked ();
   // basic mode sanity checks
   auto const& parts = message.clean_string ().split (' ', SkipEmptyParts);
-  if (parts.size () < 5) return;
+  if (parts.size () < 5) return QStringLiteral ("decode row is malformed");
   auto const& mode = parts.at (4).left (1);
   if (("JT65" == m_mode && mode != "#")
       || ("JT9" == m_mode && mode != "@")
       || ("MSK144" == m_mode && !("&" == mode || "^" == mode))
       || ("Q65" == m_mode && mode.left (1) != ":")) {
-    return;      //Currently we do auto-sequencing only in FT4, FT8, MSK144, FST4, and Q65
+    return QStringLiteral ("decode marker is incompatible with the active WSJT-X mode");
+                 // Currently we do auto-sequencing only in FT4, FT8, MSK144,
+                 // FST4, and Q65.
   }
 
   //Skip the rest if no decoded text extracted
@@ -8060,14 +8062,14 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
         ui->TxFreqSpinBox->setValue(frequency); //Set Tx freq
       }
     }
-    return;
+    return QStringLiteral ("selected row is a transmitted message");
   }
 
   if (m_bDoubleClicked
       && !standardCallerQueueAllowsManualMessage (message))
     {
       m_bDoubleClicked = false;
-      return;
+      return QStringLiteral ("native caller queue rejected the selected message");
     }
 
   // check for CQ with listening frequency
@@ -8091,18 +8093,21 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
   ui->txFirstCheckBox->setChecked(m_txFirst);
 
   auto const& message_words = message.messageWords ();
-  if (message_words.size () < 3) return;
+  if (message_words.size () < 3)
+    return QStringLiteral ("decoded message has fewer than three words");
 
   QString hiscall;
   QString hisgrid;
   message.deCallAndGrid(/*out*/hiscall,hisgrid);
 
   // prevent starting a QSO with yourself
-  if (m_bDoubleClicked && hiscall==m_baseCall) return;
+  if (m_bDoubleClicked && hiscall==m_baseCall)
+    return QStringLiteral ("cannot initiate a contact with this station's own callsign");
 
   // don't call CQ when double-clicking on the final "73" message of your QSO
   if (m_bDoubleClicked && message.clean_string().remove("<").remove(">").contains((" " + m_baseCall + " "))
-      && message.clean_string().remove("<").remove(">").contains(" " + hiscall + " ") && message.clean_string().mid(22).contains(" 73")) return;
+      && message.clean_string().remove("<").remove(">").contains(" " + hiscall + " ") && message.clean_string().mid(22).contains(" 73"))
+    return QStringLiteral ("final 73 from the current contact cannot initiate another contact");
 
   if(message.clean_string ().contains(hiscall+"/R")) {
     hiscall+="/R";
@@ -8116,7 +8121,8 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
   QStringList w=message.clean_string ().mid(22).remove("<").remove(">").split(" ",SkipEmptyParts);
   int nw=w.size();
   if(nw>=4) {
-    if(message_words.size()<4) return;
+    if(message_words.size()<4)
+      return QStringLiteral ("decoded extended message is incomplete");
     int n=w.at(nw-2).toInt();
     if(n>=520001 and n<=592047) {
       hiscall=w.at(1);
@@ -8128,20 +8134,20 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
   if (!is_73 and !message.isStandardMessage() and !message.clean_string ().contains("<")) {
     qDebug () << "Not processing message - hiscall:" << hiscall << "hisgrid:" << hisgrid
               << message.clean_string () << message.isStandardMessage();
-    return;
+    return QStringLiteral ("selected message is non-standard and not a 73");
   }
 
   if ((message.isJT9 () and m_mode != "JT9" and m_mode != "JT4") or
              (message.isJT65 () and m_mode != "JT65" and m_mode != "JT4")) {
     // We are not allowing mode change, so don't process decode
-    return;
+    return QStringLiteral ("decoded protocol marker does not match the active mode");
   }
 
   // ignore calls by other hounds
   if (SpecOp::HOUND == m_specOp
       && message.messageWords ().indexOf (QRegularExpression {R"(R\+-[0-9]+)"}) >= 1)
     {
-      return;
+      return QStringLiteral ("hound-to-hound contacts are disabled");
     }
 
   QString firstcall = message.call();
@@ -8160,7 +8166,7 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
       }
       if(m_mode != "JT4" && m_mode != "JT65" && !m_mode.startsWith ("JT9") &&
          m_mode != "Q65" && m_mode!="FT8" && m_mode!="FT4" && m_mode!="FST4") {
-        return;
+        return QStringLiteral ("active mode does not support this contact action");
       }
     }
   }
@@ -8221,11 +8227,12 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
 
     // This is necessary to prevent crashes caused by double-clicking messages with <...> in certain QSO situations.
     if((SpecOp::EU_VHF==m_specOp or SpecOp::RTTY==m_specOp or SpecOp::FIELD_DAY==m_specOp)
-        and message.string().contains("<...>")) return;
+        and message.string().contains("<...>"))
+      return QStringLiteral ("hashed contest message is unsafe to process");
 
     if(SpecOp::EU_VHF==m_specOp and message_words.at(2).contains(m_baseCall) and
        (!message_words.at(3).contains(qso_partner_base_call)) and (!m_bDoubleClicked)) {
-      return;
+      return QStringLiteral ("EU VHF contest message does not match the current partner");
     }
 
     bool bContestOK=(m_mode=="FT4" or m_mode=="FT8" or m_mode=="Q65" or m_mode=="MSK144");
@@ -8408,7 +8415,7 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
           }
         else
           {                // nothing for us
-            return;
+            return QStringLiteral ("message is not actionable in the current QSO state");
           }
       }
     }
@@ -8450,11 +8457,11 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
         m_bDoubleClickAfterCQnnn=false;
       }
       else {
-        return;               // nothing we need to respond to
+        return QStringLiteral ("sign-off message is not actionable in the current QSO state");
       }
     }
     else {                  // nothing for us
-      return;
+      return QStringLiteral ("message is not actionable while Auto Reply is active");
     }
   }
   else if (firstcall == "DE" && message_words.size () > 4 && message_words.at (4) == "73") {
@@ -8555,10 +8562,11 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
   }
   if(m_transmitting && allow_auto_enable) m_restart=true;
   if (auto_seq && !m_bDoubleClicked && m_mode!="FT4") {
-    return;
+    return QStringLiteral ("Auto Seq handled the message without a manual Quick Call transition");
   }
   if(allow_auto_enable && m_config.quick_call() && m_bDoubleClicked) auto_tx_mode(true);
   m_bDoubleClicked=false;
+  return {};
 }
 
 void MainWindow::setTxMsg(int n)
@@ -12854,6 +12862,111 @@ void MainWindow::on_cbTx6_toggled(bool)
   genCQMsg ();
 }
 
+void MainWindow::rollbackExternalStationState (
+  ExternalDecodeRecord const& record, quint64 generation
+  , std::function<void (bool, QString const&)> const& completion)
+{
+  auto passive_receive_state = [this] {
+    return !m_auto && !ui->autoButton->isChecked () && !m_transmitting
+      && !m_tune && !m_tx_when_ready && !m_bFastMode && !m_diskData
+      && !m_rigState.ptt () && !m_standardCallerQueue.hasActiveCaller ()
+      && SpecOp::NONE == m_specOp;
+  };
+  auto const needs_cat = record.station_prepare_requested
+    || record.quick_call_requested || record.tx_plan_applied;
+  if (generation != m_externalDecodeGeneration
+      || m_mode != record.mode || m_freqNominal != record.dial_frequency
+      || !passive_receive_state ()
+      || (needs_cat && (!m_monitoring || !m_config.is_transceiver_online ()
+                        || !m_rigState.online ())))
+    {
+      completion (false, "rollback skipped to preserve newer or active station state");
+      return;
+    }
+
+  if (m_mode != record.prior_mode)
+    {
+      auto const was_keeping_frequency = keep_frequency;
+      keep_frequency = true;
+      m_externalModeSwitch = true;
+      set_mode (record.prior_mode);
+      m_externalModeSwitch = false;
+      keep_frequency = was_keeping_frequency;
+    }
+  if (needs_cat) setRig (record.prior_dial_frequency);
+  ui->RxFreqSpinBox->setValue (static_cast<int> (record.prior_rx_df));
+  ui->TxFreqSpinBox->setValue (static_cast<int> (record.prior_tx_df));
+  if (!needs_cat)
+    {
+      statusUpdate ();
+      completion (true, "logical rollback applied");
+      return;
+    }
+  if (record.prior_split)
+    {
+      auto xit = qint64 {0};
+      if (!(m_bSimplex || (SpecOp::FOX == m_specOp && m_config.superFox ()))
+          && m_config.split_mode ()
+          && (!m_config.enable_VHF_features () || m_mode == "FT4"
+              || m_mode == "FT8" || m_mode == "FST4"))
+        xit = (static_cast<qint64> (record.prior_tx_df) / 500) * 500 - 1500;
+      auto const base = static_cast<qint64> (record.prior_tx_dial) - xit;
+      if (base <= 0)
+        {
+          completion (false, "rollback could not reconstruct the prior split base");
+          return;
+        }
+      setXIT (static_cast<int> (record.prior_tx_df)
+              , static_cast<Frequency> (base));
+    }
+  else
+    {
+      // setXIT() follows the current configured split preference. Restore an
+      // actually-simplex prior state explicitly without changing that user
+      // preference.
+      m_XIT = 0;
+      m_freqTxNominal = record.prior_dial_frequency;
+      m_config.transceiver_tx_frequency (0);
+      Q_EMIT transmitFrequency (static_cast<int> (record.prior_tx_df));
+    }
+  statusUpdate ();
+
+  auto timer = new QTimer {this};
+  timer->setInterval (25);
+  auto const deadline = QDateTime::currentDateTimeUtc ().addMSecs (2500);
+  connect (timer, &QTimer::timeout, this, [=] {
+    auto finish = [=] (bool restored, QString const& detail) {
+      timer->stop ();
+      timer->deleteLater ();
+      completion (restored, detail);
+    };
+    if (generation != m_externalDecodeGeneration
+        || m_mode != record.prior_mode
+        || m_freqNominal != record.prior_dial_frequency
+        || ui->RxFreqSpinBox->value () != static_cast<int> (record.prior_rx_df)
+        || ui->TxFreqSpinBox->value () != static_cast<int> (record.prior_tx_df)
+        || !passive_receive_state ())
+      {
+        finish (false, "rollback was interrupted by newer station state");
+        return;
+      }
+    auto const tx_dial = m_rigState.split ()
+      ? m_rigState.tx_frequency () : m_rigState.frequency ();
+    if (m_rigState.online ()
+        && m_rigState.frequency () == record.prior_dial_frequency
+        && m_rigState.split () == record.prior_split
+        && tx_dial == record.prior_tx_dial)
+      {
+        statusUpdate ();
+        finish (true, "rollback applied");
+        return;
+      }
+    if (QDateTime::currentDateTimeUtc () >= deadline)
+      finish (false, "rollback did not converge");
+  });
+  timer->start ();
+}
+
 void MainWindow::externalDecode (QString const& action_id, QString const& source
                                  , Frequency dial_frequency, QString const& protocol_mode
                                  , quint64 slot_epoch_ms, qint32 snr, double delta_time
@@ -13004,16 +13117,27 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
   auto const prior_dial_frequency = m_freqNominal;
   auto const prior_rx_df = ui->RxFreqSpinBox->value ();
   auto const prior_tx_df = ui->TxFreqSpinBox->value ();
-  auto rollback_receive_setup = [=] {
+  auto const prior_split = m_rigState.split ();
+  auto const prior_tx_dial = prior_split
+    ? m_rigState.tx_frequency () : m_rigState.frequency ();
+  ExternalDecodeRecord rollback_record {
+    now.addSecs (5), dial_frequency, protocol_mode, action_id, delta_frequency
+    , quick_call_requested, station_prepare_requested};
+  rollback_record.prior_mode = prior_mode;
+  rollback_record.prior_dial_frequency = prior_dial_frequency;
+  rollback_record.prior_rx_df = static_cast<quint32> (prior_rx_df);
+  rollback_record.prior_tx_df = static_cast<quint32> (prior_tx_df);
+  rollback_record.prior_split = prior_split;
+  rollback_record.prior_tx_dial = prior_tx_dial;
+  auto rollback_logical_receive_setup = [=] () -> bool {
     // Do not overwrite a newer operator action. Roll back only while the
     // logical state is still exactly the state written by this transaction.
-    if (!station_prepare_requested
-        || generation != m_externalDecodeGeneration
+    if (generation != m_externalDecodeGeneration
         || m_mode != protocol_mode || m_freqNominal != dial_frequency
         || ui->RxFreqSpinBox->value () != static_cast<int> (delta_frequency)
         || !passive_receive_state ())
       {
-        return;
+        return false;
       }
     if (m_mode != prior_mode)
       {
@@ -13024,16 +13148,30 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
         m_externalModeSwitch = false;
         keep_frequency = was_keeping_frequency;
       }
-    setRig (prior_dial_frequency);
     ui->RxFreqSpinBox->setValue (prior_rx_df);
     ui->TxFreqSpinBox->setValue (prior_tx_df);
-    setXIT (prior_tx_df);
     statusUpdate ();
+    return true;
   };
   auto fail_preparation = [=] (QString const& reason) {
-    rollback_receive_setup ();
+    if (station_prepare_requested)
+      {
+        rollbackExternalStationState (
+          rollback_record, generation, [=] (bool, QString const& rollback_result) {
+            m_externalDecodePending = false;
+            acknowledge (false, reason + "; " + rollback_result);
+          });
+        return;
+      }
+    if (!rollback_logical_receive_setup ())
+      {
+        m_externalDecodePending = false;
+        acknowledge (
+          false, reason + "; logical rollback was skipped to preserve newer state");
+        return;
+      }
     m_externalDecodePending = false;
-    acknowledge (false, reason);
+    acknowledge (false, reason + "; logical rollback applied");
   };
   auto complete = [=] {
     auto const completed_at = QDateTime::currentDateTimeUtc ();
@@ -13079,10 +13217,16 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
           "Rx", canonical_line, completed_slot_time, dial_frequency, protocol_mode);
         if (logged) m_externalLoggedLines.insert (canonical_line);
       }
-    m_externalDecodeLines.insert (
-      canonical_line, ExternalDecodeRecord {
-        completed_at.addSecs (5), dial_frequency, protocol_mode, action_id
-        , delta_frequency, quick_call_requested, station_prepare_requested});
+    ExternalDecodeRecord record {
+      completed_at.addSecs (5), dial_frequency, protocol_mode, action_id
+      , delta_frequency, quick_call_requested, station_prepare_requested};
+    record.prior_mode = prior_mode;
+    record.prior_dial_frequency = prior_dial_frequency;
+    record.prior_rx_df = static_cast<quint32> (prior_rx_df);
+    record.prior_tx_df = static_cast<quint32> (prior_tx_df);
+    record.prior_split = prior_split;
+    record.prior_tx_dial = prior_tx_dial;
+    m_externalDecodeLines.insert (canonical_line, record);
     m_externalHistoryLines.insert (canonical_line);
     qInfo () << "accepted passive external decode" << action_id << source
              << canonical_line << "low confidence:" << low_confidence;
@@ -13143,6 +13287,9 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
       {
         if (station_prepare_requested)
           {
+            // These native helpers honor the user's Radio / Mode selection.
+            // In particular, Data/Pkt=None sends Transceiver::UNK and does not
+            // impose one mode on independently configured RX/TX VFOs.
             setRig (dial_frequency);
           }
         else if (m_freqNominal != dial_frequency)
@@ -13205,13 +13352,17 @@ void MainWindow::externalTxPlan (QString const& action_id, Frequency dial_freque
   QString canonical_line;
   for (auto it = m_externalDecodeLines.begin (); it != m_externalDecodeLines.end ();)
     {
-      if (it.value ().expires < now)
+      if (it.value ().action_id == action_id)
+        {
+          canonical_line = it.key ();
+          ++it;
+        }
+      else if (it.value ().expires < now)
         {
           it = m_externalDecodeLines.erase (it);
         }
       else
         {
-          if (it.value ().action_id == action_id) canonical_line = it.key ();
           ++it;
         }
     }
@@ -13221,6 +13372,20 @@ void MainWindow::externalTxPlan (QString const& action_id, Frequency dial_freque
       return;
     }
   auto const record = m_externalDecodeLines.value (canonical_line);
+  auto const generation = m_externalDecodeGeneration;
+  auto reject_plan_with_rollback = [=] (QString const& reason) {
+    m_externalTxPlanPending = true;
+    rollbackExternalStationState (
+      record, generation, [=] (bool, QString const& rollback_result) {
+        m_externalTxPlanPending = false;
+        acknowledge (false, reason + "; " + rollback_result);
+        // A failed plan ends this action. Consume it only after reporting the
+        // rollback result so a later Reply cannot use half-prepared state.
+        auto it = m_externalDecodeLines.find (canonical_line);
+        if (it != m_externalDecodeLines.end () && it->action_id == action_id)
+          m_externalDecodeLines.erase (it);
+      });
+  };
   if (m_externalDecodePending || m_externalTxPlanPending)
     {
       acknowledge (false, "another external station action is being prepared");
@@ -13229,7 +13394,12 @@ void MainWindow::externalTxPlan (QString const& action_id, Frequency dial_freque
   if (!m_config.accept_external_decodes ()
       || !m_config.external_decode_quick_call () || !m_config.quick_call ())
     {
-      acknowledge (false, "trusted external Quick Call is disabled");
+      reject_plan_with_rollback ("trusted external Quick Call is disabled");
+      return;
+    }
+  if (record.expires < now)
+    {
+      reject_plan_with_rollback ("external decode action expired before transmit planning");
       return;
     }
   if (!record.quick_call_requested)
@@ -13241,24 +13411,26 @@ void MainWindow::externalTxPlan (QString const& action_id, Frequency dial_freque
       || m_freqNominal != dial_frequency || m_mode != protocol_mode
       || ui->RxFreqSpinBox->value () != static_cast<int> (record.rx_df))
     {
-      acknowledge (false, "transmit plan does not match the prepared receive state");
+      reject_plan_with_rollback ("transmit plan does not match the prepared receive state");
       return;
     }
   if (!passive_receive_state ())
     {
-      acknowledge (false, "WSJT-X must be passive with TX disabled");
+      reject_plan_with_rollback ("WSJT-X must be passive with TX disabled");
       return;
     }
   if (!m_monitoring || !m_config.is_transceiver_online ()
       || !m_rigState.online () || m_rigState.frequency () != dial_frequency)
     {
-      acknowledge (false, "transmit plan requires converged WSJT-X CAT receive state");
+      reject_plan_with_rollback (
+        "transmit plan requires converged WSJT-X CAT receive state");
       return;
     }
   if (requested_tx_df < static_cast<quint32> (ui->TxFreqSpinBox->minimum ())
       || requested_tx_df > static_cast<quint32> (ui->TxFreqSpinBox->maximum ()))
     {
-      acknowledge (false, "requested transmit offset is outside the active mode range");
+      reject_plan_with_rollback (
+        "requested transmit offset is outside the active mode range");
       return;
     }
 
@@ -13281,35 +13453,23 @@ void MainWindow::externalTxPlan (QString const& action_id, Frequency dial_freque
     }
 
   m_externalTxPlanPending = true;
-  auto const generation = m_externalDecodeGeneration;
-  auto const prior_tx_df = ui->TxFreqSpinBox->value ();
   ui->TxFreqSpinBox->setValue (static_cast<int> (requested_tx_df));
+  // Do not issue an ad-hoc mode command here. setXIT() preserves per-VFO
+  // modes when the configured Data/Pkt mode is None.
   setXIT (static_cast<int> (requested_tx_df));
 
   auto const expected_split = m_config.split_mode ()
-    && !(m_bSimplex || (SpecOp::FOX == m_specOp && m_config.superFox ()))
-    && (!m_config.enable_VHF_features () || m_mode == "FT4" || m_mode == "FT8"
-        || m_mode == "FST4");
+    && !(m_bSimplex || (SpecOp::FOX == m_specOp && m_config.superFox ()));
   auto const expected_tx_dial = expected_split ? m_freqTxNominal : dial_frequency;
-  auto rollback_tx_plan = [=] {
-    // Preserve a newer manual adjustment rather than restoring over it.
-    if (generation != m_externalDecodeGeneration
-        || m_mode != protocol_mode || m_freqNominal != dial_frequency
-        || ui->RxFreqSpinBox->value () != static_cast<int> (record.rx_df)
-        || ui->TxFreqSpinBox->value () != static_cast<int> (requested_tx_df)
-        || !passive_receive_state ()
-        || !m_rigState.online () || m_rigState.frequency () != dial_frequency)
-      {
-        return;
-      }
-    ui->TxFreqSpinBox->setValue (prior_tx_df);
-    setXIT (prior_tx_df);
-    statusUpdate ();
-  };
   auto fail_plan = [=] (QString const& reason) {
-    rollback_tx_plan ();
-    m_externalTxPlanPending = false;
-    acknowledge (false, reason);
+    rollbackExternalStationState (
+      record, generation, [=] (bool, QString const& rollback_result) {
+        m_externalTxPlanPending = false;
+        acknowledge (false, reason + "; " + rollback_result);
+        auto it = m_externalDecodeLines.find (canonical_line);
+        if (it != m_externalDecodeLines.end () && it->action_id == action_id)
+          m_externalDecodeLines.erase (it);
+      });
   };
 
   auto timer = new QTimer {this};
@@ -13373,6 +13533,53 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
                             , bool /*low_confidence*/, quint8 modifiers, bool trusted_unicast
                             , QString const& external_action_id, bool external_quick_call)
 {
+  auto acknowledge_external_reply = [this]
+    (QString const& action_id, bool quick_call_requested, bool accepted
+     , QString const& reason)
+    {
+      if (action_id.isEmpty ()) return;
+      m_messageClient->external_reply_ack (
+        action_id, accepted, reason, quick_call_requested
+        , ui->autoButton->isChecked (), m_auto, m_freqNominal, m_mode
+        , static_cast<quint32> (ui->RxFreqSpinBox->value ())
+        , static_cast<quint32> (ui->TxFreqSpinBox->value ()));
+    };
+  auto reject_action_by_id = [=]
+    (QString const& action_id, bool quick_call_requested, QString const& reason)
+    {
+      if (action_id.isEmpty ()) return;
+      auto action_line = QString {};
+      auto action_record = ExternalDecodeRecord {};
+      for (auto it = m_externalDecodeLines.cbegin ();
+           it != m_externalDecodeLines.cend (); ++it)
+        {
+          if (it->action_id == action_id)
+            {
+              action_line = it.key ();
+              action_record = it.value ();
+              break;
+            }
+        }
+      if (action_line.isEmpty ())
+        {
+          acknowledge_external_reply (
+            action_id, quick_call_requested, false
+            , reason + "; prior station state is unavailable for rollback");
+          return;
+        }
+      auto const generation = m_externalDecodeGeneration;
+      m_externalTxPlanPending = true;
+      rollbackExternalStationState (
+        action_record, generation, [=] (bool, QString const& rollback_result) {
+          m_externalTxPlanPending = false;
+          acknowledge_external_reply (
+            action_id, quick_call_requested, false
+            , reason + "; " + rollback_result);
+          auto it = m_externalDecodeLines.find (action_line);
+          if (it != m_externalDecodeLines.end () && it->action_id == action_id)
+            m_externalDecodeLines.erase (it);
+        });
+    };
   QString format_string {"%1 %2 %3 %4 %5 %6"};
   auto const& time_string = time.toString ("~" == mode || "&" == mode || "+" == mode
                                            || (m_TRperiod < 60. && ("`" == mode || ":" == mode))
@@ -13414,7 +13621,11 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
       auto const now = QDateTime::currentDateTimeUtc ();
       for (auto it = m_externalDecodeLines.begin (); it != m_externalDecodeLines.end ();)
         {
-          if (it.value ().expires < now) it = m_externalDecodeLines.erase (it);
+          // Retain the selected record long enough to roll back its station
+          // transaction and report the result, even when its action TTL has
+          // just expired.
+          if (it.value ().expires < now && it.key () != matched_line)
+            it = m_externalDecodeLines.erase (it);
           else ++it;
         }
       // An injected row stays externally classified for as long as it remains
@@ -13424,51 +13635,113 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
       auto const external_decode = m_externalHistoryLines.contains (matched_line);
       auto const has_live_external_record = m_externalDecodeLines.contains (matched_line);
       auto const external_record = m_externalDecodeLines.value (matched_line);
+      auto const reply_action_id = external_action_id.isEmpty ()
+        ? external_record.action_id : external_action_id;
+      auto const generation = m_externalDecodeGeneration;
+      auto reject_external_reply = [=] (QString const& reason) {
+        if (!has_live_external_record)
+          {
+            acknowledge_external_reply (
+              reply_action_id, external_quick_call, false
+              , reason + "; prior station state is unavailable for rollback");
+            return;
+          }
+        m_externalTxPlanPending = true;
+        rollbackExternalStationState (
+          external_record, generation, [=] (bool, QString const& rollback_result) {
+            m_externalTxPlanPending = false;
+            acknowledge_external_reply (
+              reply_action_id, external_quick_call, false
+              , reason + "; " + rollback_result);
+            // Consume only after type 21 reports the final rollback result.
+            auto it = m_externalDecodeLines.find (matched_line);
+            if (it != m_externalDecodeLines.end ()
+                && it->action_id == external_record.action_id)
+              m_externalDecodeLines.erase (it);
+          });
+      };
       auto const allow_external_quick_call =
         external_decode && external_record.quick_call_requested
         && external_record.tx_plan_applied
         && m_config.external_decode_quick_call () && m_config.quick_call ();
+      if (!external_decode && !external_action_id.isEmpty ())
+        {
+          m_bDoubleClicked = false;
+          reject_action_by_id (
+            external_action_id, external_quick_call
+            , "action-bound Reply does not match its external decode row");
+          return;
+        }
       if (!external_decode && !m_config.accept_udp_requests ())
         {
           m_bDoubleClicked = false;
           qDebug () << "native Reply ignored because UDP requests are disabled:" << matched_line;
           return;
         }
-      if (external_decode
-          && (!has_live_external_record
-              || !trusted_unicast
-              || (external_action_id.isEmpty ()
-                  ? external_record.quick_call_requested
-                  : external_record.action_id != external_action_id)
-              || external_record.quick_call_requested != external_quick_call
-              || !m_config.accept_external_decodes ()
-              || (external_record.quick_call_requested
-                  && (!m_config.external_decode_quick_call ()
-                      || !m_config.quick_call ()))
-              || external_record.expires < now
-              || external_record.dial_frequency != m_freqNominal
-              || external_record.mode != m_mode
-              || ui->RxFreqSpinBox->value () != static_cast<int> (external_record.rx_df)
-              || (external_record.quick_call_requested
-                  && (!external_record.tx_plan_applied
-                      || m_externalTxPlanPending
-                      || ui->TxFreqSpinBox->value ()
-                         != static_cast<int> (external_record.planned_tx_df)
-                      || m_rigState.split () != external_record.planned_split
-                      || (m_rigState.split () ? m_rigState.tx_frequency ()
-                                              : m_rigState.frequency ())
-                         != external_record.planned_tx_dial))
-              || m_auto || ui->autoButton->isChecked ()
-              || m_transmitting || m_tune || m_tx_when_ready
-              || m_rigState.ptt () || m_standardCallerQueue.hasActiveCaller ()
-              || SpecOp::NONE != m_specOp))
+      QString external_refusal_reason;
+      if (external_decode && !has_live_external_record)
+        external_refusal_reason = "external decode action is no longer live";
+      else if (external_decode && !trusted_unicast)
+        external_refusal_reason = "action-bound Reply is not from the trusted local peer";
+      else if (external_decode && external_action_id.isEmpty ()
+               && external_record.quick_call_requested)
+        external_refusal_reason = "external Quick Call Reply has no action id";
+      else if (external_decode && !external_action_id.isEmpty ()
+               && external_record.action_id != external_action_id)
+        external_refusal_reason = "Reply action id does not match the external decode";
+      else if (external_decode
+               && external_record.quick_call_requested != external_quick_call)
+        external_refusal_reason = "Reply action does not match the prepared external action";
+      else if (external_decode && !m_config.accept_external_decodes ())
+        external_refusal_reason = "trusted external decodes were disabled";
+      else if (external_decode && external_record.quick_call_requested
+               && (!m_config.external_decode_quick_call () || !m_config.quick_call ()))
+        external_refusal_reason = "trusted external Quick Call was disabled";
+      else if (external_decode && external_record.expires < now)
+        external_refusal_reason = "external decode action expired before Reply";
+      else if (external_decode
+               && external_record.dial_frequency != m_freqNominal)
+        external_refusal_reason = "WSJT-X dial changed before Reply";
+      else if (external_decode && external_record.mode != m_mode)
+        external_refusal_reason = "WSJT-X mode changed before Reply";
+      else if (external_decode
+               && ui->RxFreqSpinBox->value () != static_cast<int> (external_record.rx_df))
+        external_refusal_reason = "WSJT-X Rx DF changed before Reply";
+      else if (external_decode && external_record.quick_call_requested
+               && !external_record.tx_plan_applied)
+        external_refusal_reason = "external Quick Call has no accepted transmit plan";
+      else if (external_decode && external_record.quick_call_requested
+               && m_externalTxPlanPending)
+        external_refusal_reason = "external transmit plan is still pending";
+      else if (external_decode && external_record.quick_call_requested
+               && ui->TxFreqSpinBox->value ()
+                  != static_cast<int> (external_record.planned_tx_df))
+        external_refusal_reason = "WSJT-X Tx DF changed before Reply";
+      else if (external_decode && external_record.quick_call_requested
+               && m_rigState.split () != external_record.planned_split)
+        external_refusal_reason = "transceiver split state changed before Reply";
+      else if (external_decode && external_record.quick_call_requested
+               && (m_rigState.split () ? m_rigState.tx_frequency ()
+                                       : m_rigState.frequency ())
+                  != external_record.planned_tx_dial)
+        external_refusal_reason = "transceiver Tx dial changed before Reply";
+      else if (external_decode && (m_auto || ui->autoButton->isChecked ()))
+        external_refusal_reason = "Enable Tx was already active before Reply";
+      else if (external_decode && (m_transmitting || m_tune || m_tx_when_ready
+                                   || m_rigState.ptt ()))
+        external_refusal_reason = "transceiver is not passive before Reply";
+      else if (external_decode && m_standardCallerQueue.hasActiveCaller ())
+        external_refusal_reason = "native caller queue already has an active caller";
+      else if (external_decode && SpecOp::NONE != m_specOp)
+        external_refusal_reason = "special operating mode changed before Reply";
+      if (external_decode && !external_refusal_reason.isEmpty ())
         {
-          m_externalDecodeLines.remove (matched_line);
           m_bDoubleClicked = false;
-          qDebug () << "external decode Reply refused because WSJT-X is no longer in a passive matching state:" << matched_line;
+          reject_external_reply (external_refusal_reason);
+          qDebug () << "external decode Reply refused:" << external_refusal_reason
+                    << matched_line;
           return;
         }
-      if (external_decode) m_externalDecodeLines.remove (matched_line);
       if (m_config.udpWindowToFront ())
         {
           show ();
@@ -13489,21 +13762,54 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
       }
       DecodedText message {message_line};
       Qt::KeyboardModifiers kbmod {modifiers << 24};
-      processMessage (message, kbmod, !external_decode || allow_external_quick_call
-                      , external_decode && external_record.tx_plan_applied);
+      auto const process_failure = processMessage (
+        message, kbmod, !external_decode || allow_external_quick_call
+        , external_decode && external_record.tx_plan_applied);
       if (external_decode)
         {
+          tx_watchdog (false);
           // External Quick Call is a separate, default-off local opt-in. Even
           // when enabled it uses processMessage's normal Quick Call path,
           // sequencing, watchdogs, and auto_tx_mode rather than touching PTT.
           m_bDoubleClicked = false;
+          auto const quick_call_enabled = m_auto && ui->autoButton->isChecked ();
+          auto const passive = !m_auto && !ui->autoButton->isChecked ()
+            && !m_transmitting && !m_tx_when_ready && !m_rigState.ptt ();
+          auto accepted = process_failure.isEmpty ()
+            && (external_record.quick_call_requested ? quick_call_enabled : passive);
+          auto reason = process_failure;
+          if (reason.isEmpty () && external_record.quick_call_requested
+              && !quick_call_enabled)
+            reason = "native Quick Call did not reach Enable Tx";
+          else if (reason.isEmpty () && !external_record.quick_call_requested
+                   && !passive)
+            reason = "passive external Reply changed transmit state";
+          if (accepted)
+            {
+              statusUpdate ();
+              acknowledge_external_reply (
+                reply_action_id, external_quick_call, true, QString {});
+              // Keep the prepared record live until native processing has
+              // produced the result Ack, then consume it exactly once.
+              m_externalDecodeLines.remove (matched_line);
+            }
+          else
+            {
+              reject_external_reply (reason);
+            }
         }
-      tx_watchdog (false);
+      else
+        {
+          tx_watchdog (false);
+        }
       QApplication::alert (this);
     }
   else
     {
       qDebug () << "process reply message ignored, decode not found:" << message_line;
+      reject_action_by_id (
+        external_action_id, external_quick_call
+        , "Reply decode row was not found in Band Activity");
     }
 }
 

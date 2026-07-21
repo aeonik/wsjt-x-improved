@@ -139,6 +139,61 @@ private Q_SLOTS:
     QCOMPARE (tx_dial_frequency, quint64 {14080000});
   }
 
+  void externalReplyAckWireOrder ()
+  {
+    QCOMPARE (static_cast<int> (NetworkMessage::ExternalReplyAck), 21);
+
+    QUdpSocket server;
+    QVERIFY (server.bind (QHostAddress {QHostAddress::LocalHost}, quint16 {0}));
+    MessageClient client {
+      "WSJT-X", "test", "test", "127.0.0.1", server.localPort (), {}, 1};
+
+    QTRY_VERIFY (server.hasPendingDatagrams ());
+    QHostAddress client_address;
+    quint16 client_port {0};
+    auto heartbeat = readDatagram (server, client_address, client_port);
+    NetworkMessage::Reader heartbeat_reader {heartbeat};
+    QCOMPARE (heartbeat_reader.type (), NetworkMessage::Heartbeat);
+
+    client.external_reply_ack (
+      "af721658-faf6-4fe6-8e89-03cf0ecc84bb", true, {}, true, true, true
+      , 14080000, "FT4", 1830, 1650);
+    QTRY_VERIFY (server.hasPendingDatagrams ());
+    QHostAddress ack_sender;
+    quint16 ack_port {0};
+    auto ack = readDatagram (server, ack_sender, ack_port);
+    QCOMPARE (ack_sender, client_address);
+    QCOMPARE (ack_port, client_port);
+
+    NetworkMessage::Reader ack_reader {ack};
+    QCOMPARE (ack_reader.type (), NetworkMessage::ExternalReplyAck);
+    QCOMPARE (ack_reader.id (), QString {"WSJT-X"});
+    QByteArray action_id;
+    bool accepted {false};
+    QByteArray reason;
+    bool quick_call_requested {false};
+    bool tx_enabled {false};
+    bool auto_enabled {false};
+    quint64 dial_frequency {0};
+    QByteArray protocol_mode;
+    quint32 applied_rx_df {0};
+    quint32 applied_tx_df {0};
+    ack_reader >> action_id >> accepted >> reason >> quick_call_requested
+               >> tx_enabled >> auto_enabled >> dial_frequency >> protocol_mode
+               >> applied_rx_df >> applied_tx_df;
+    QCOMPARE (ack_reader.status (), QDataStream::Ok);
+    QCOMPARE (action_id, QByteArray {"af721658-faf6-4fe6-8e89-03cf0ecc84bb"});
+    QCOMPARE (accepted, true);
+    QCOMPARE (reason, QByteArray {});
+    QCOMPARE (quick_call_requested, true);
+    QCOMPARE (tx_enabled, true);
+    QCOMPARE (auto_enabled, true);
+    QCOMPARE (dial_frequency, quint64 {14080000});
+    QCOMPARE (protocol_mode, QByteArray {"FT4"});
+    QCOMPARE (applied_rx_df, quint32 {1830});
+    QCOMPARE (applied_tx_df, quint32 {1650});
+  }
+
 private:
   static QByteArray readDatagram (QUdpSocket& socket, QHostAddress& sender
                                   , quint16& sender_port)
