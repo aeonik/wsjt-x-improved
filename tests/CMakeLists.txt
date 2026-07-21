@@ -16,7 +16,7 @@ endif ()
 
 # Tell CMake to run moc when necessary
 set (CMAKE_AUTOMOC ON)
-include_directories (${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_SOURCE_DIR})
+include_directories (${CMAKE_CURRENT_BINARY_DIR} ${PROJECT_BINARY_DIR} ${CMAKE_SOURCE_DIR})
 
 add_executable (test_qt_helpers test_qt_helpers.cpp)
 target_link_libraries (test_qt_helpers wsjt_qt Qt5::Test)
@@ -29,3 +29,7 @@ add_executable (test_standard_caller_queue
   )
 target_link_libraries (test_standard_caller_queue Qt5::Test Qt5::Gui)
 add_test (test_standard_caller_queue test_standard_caller_queue)
+
+add_executable (test_external_station_protocol test_external_station_protocol.cpp)
+target_link_libraries (test_external_station_protocol wsjt_qt Qt5::Test Qt5::Network)
+add_test (test_external_station_protocol test_external_station_protocol)

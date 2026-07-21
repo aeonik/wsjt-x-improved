@@ -236,14 +236,15 @@ void MessageClient::impl::parse_message (QByteArray const& msg
             && !server_.isNull () && !is_multicast_address (server_)
             && server_.isLoopback () && sender_address.isLoopback ()
             && sender_address == server_ && sender_port == server_port_;
-          if (NetworkMessage::ExternalDecode == in.type ()
+          if ((NetworkMessage::ExternalDecode == in.type ()
+               || NetworkMessage::ExternalTxPlan == in.type ())
               && (in.id () != id_
                   || !server_.isLoopback ()
                   || sender_address != server_
                   || sender_port != server_port_
                   || !sender_address.isLoopback ()))
             {
-              TRACE_UDP ("ignored ExternalDecode from untrusted peer or id");
+              TRACE_UDP ("ignored external station request from untrusted peer or id");
               return;
             }
           if (schema_ < in.schema ()) // one time record of server's
@@ -255,6 +256,7 @@ void MessageClient::impl::parse_message (QByteArray const& msg
           auto const narrow_external_request = external_decodes_enabled_
             && trusted_local_peer
             && (NetworkMessage::ExternalDecode == in.type ()
+                || NetworkMessage::ExternalTxPlan == in.type ()
                 || NetworkMessage::Reply == in.type ());
           if (!enabled_ && !narrow_external_request)
             {
@@ -457,12 +459,16 @@ void MessageClient::impl::parse_message (QByteArray const& msg
                    >> mode_marker >> message >> low_confidence;
                 bool quick_call_requested {false};
                 if (!in.atEnd ()) in >> quick_call_requested;
+                bool station_prepare_requested {false};
+                if (!in.atEnd ()) in >> station_prepare_requested;
                 TRACE_UDP ("ExternalDecode action:" << action_id
                            << "source:" << source << "dial:" << dial_frequency
                            << "mode:" << protocol_mode << "slot ms:" << slot_epoch_ms
                            << "snr:" << snr << "dt:" << delta_time
                            << "df:" << delta_frequency << "marker:" << mode_marker
-                           << "message:" << message << "low confidence:" << low_confidence);
+                           << "message:" << message << "low confidence:" << low_confidence
+                           << "quick call:" << quick_call_requested
+                           << "station prepare:" << station_prepare_requested);
                 if (check_status (in) == OK)
                   {
                     Q_EMIT self_->external_decode (
@@ -470,7 +476,27 @@ void MessageClient::impl::parse_message (QByteArray const& msg
                       , dial_frequency, QString::fromUtf8 (protocol_mode), slot_epoch_ms
                       , snr, delta_time, delta_frequency, QString::fromUtf8 (mode_marker)
                       , QString::fromUtf8 (message), low_confidence
-                      , quick_call_requested);
+                      , quick_call_requested, station_prepare_requested);
+                  }
+              }
+              break;
+
+            case NetworkMessage::ExternalTxPlan:
+              {
+                QByteArray action_id;
+                Frequency dial_frequency {0};
+                QByteArray protocol_mode;
+                quint32 requested_tx_df {0};
+                in >> action_id >> dial_frequency >> protocol_mode >> requested_tx_df;
+                TRACE_UDP ("ExternalTxPlan action:" << action_id
+                           << "dial:" << dial_frequency
+                           << "mode:" << protocol_mode
+                           << "tx df:" << requested_tx_df);
+                if (check_status (in) == OK)
+                  {
+                    Q_EMIT self_->external_tx_plan (
+                      QString::fromUtf8 (action_id), dial_frequency
+                      , QString::fromUtf8 (protocol_mode), requested_tx_df);
                   }
               }
               break;
@@ -765,6 +791,23 @@ void MessageClient::external_decode_ack (QString const& action_id, bool accepted
       out << action_id.toUtf8 () << accepted << reason.toUtf8 () << dial_frequency
           << protocol_mode.toUtf8 () << canonical_line.toUtf8 () << displayed << logged
           << quick_call_authorized;
+      m_->send_message (out, message, true, true);
+    }
+}
+
+void MessageClient::external_tx_plan_ack (QString const& action_id, bool accepted
+                                          , QString const& reason, Frequency dial_frequency
+                                          , QString const& protocol_mode, quint32 applied_rx_df
+                                          , quint32 applied_tx_df, bool split
+                                          , Frequency tx_dial_frequency)
+{
+  if (m_->server_port_ && !m_->server_.isNull ())
+    {
+      QByteArray message;
+      NetworkMessage::Builder out {&message, NetworkMessage::ExternalTxPlanAck, m_->id_, m_->schema_};
+      out << action_id.toUtf8 () << accepted << reason.toUtf8 () << dial_frequency
+          << protocol_mode.toUtf8 () << applied_rx_df << applied_tx_df << split
+          << tx_dial_frequency;
       m_->send_message (out, message, true, true);
     }
 }

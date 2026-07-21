@@ -887,24 +887,34 @@ private:
     ExternalDecodeRecord () = default;
     ExternalDecodeRecord (QDateTime const& expires_, Frequency dial_frequency_
                           , QString const& mode_, QString const& action_id_
-                          , bool quick_call_requested_)
+                          , quint32 rx_df_, bool quick_call_requested_
+                          , bool station_prepare_requested_)
       : expires {expires_}
       , dial_frequency {dial_frequency_}
       , mode {mode_}
       , action_id {action_id_}
+      , rx_df {rx_df_}
       , quick_call_requested {quick_call_requested_}
+      , station_prepare_requested {station_prepare_requested_}
     {}
     QDateTime expires;
     Frequency dial_frequency {0};
     QString mode;
     QString action_id;
+    quint32 rx_df {0};
     bool quick_call_requested {false};
+    bool station_prepare_requested {false};
+    bool tx_plan_applied {false};
+    quint32 planned_tx_df {0};
+    bool planned_split {false};
+    Frequency planned_tx_dial {0};
   };
   QHash<QString, QDateTime> m_externalDecodeActions;
   QHash<QString, ExternalDecodeRecord> m_externalDecodeLines;
   QSet<QString> m_externalHistoryLines;
   QSet<QString> m_externalLoggedLines;
   bool m_externalDecodePending {false};
+  bool m_externalTxPlanPending {false};
   bool m_externalModeSwitch {false};
   quint64 m_externalDecodeGeneration {0};
 
@@ -932,14 +942,17 @@ private:
   void displayDialFrequency ();
   void transmitDisplay (bool);
   void processMessage(DecodedText const& message, Qt::KeyboardModifiers = Qt::NoModifier
-                      , bool allow_auto_enable = true);
+                      , bool allow_auto_enable = true, bool preserve_tx_df = false);
   void replyToCQ (QTime, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode, QString const& message_text, bool low_confidence, quint8 modifiers, bool trusted_unicast, QString const& external_action_id, bool external_quick_call);
   void externalDecode (QString const& action_id, QString const& source
                        , Frequency dial_frequency, QString const& protocol_mode
                        , quint64 slot_epoch_ms, qint32 snr, double delta_time
                        , quint32 delta_frequency, QString const& mode_marker
                        , QString const& message, bool low_confidence
-                       , bool quick_call_requested);
+                       , bool quick_call_requested
+                       , bool station_prepare_requested);
+  void externalTxPlan (QString const& action_id, Frequency dial_frequency
+                       , QString const& protocol_mode, quint32 requested_tx_df);
   void locationChange(QString const& location);
   void replayDecodes ();
   void postDecode (bool is_new, QString const& message);

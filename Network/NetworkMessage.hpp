@@ -553,19 +553,26 @@
  *                         Message                utf8
  *                         Low Confidence         bool
  *                         Quick Call Requested   bool
+ *                         Station Prepare Requested bool
  *
  *      A configured loopback UDP server may offer one operator-selected
  *      decode for passive insertion into Band Activity and ALL.TXT. WSJT-X
  *      accepts it only when the separate external-decode option is enabled,
- *      the target Id and sender endpoint match exactly, the current dial
- *      already matches, and transmit state is inactive. It may switch to the
- *      selected mode and set the selected receive offset while preserving the
- *      dial, AutoSeq, and Tx offset. Roster callability is intentionally left
- *      to the configured peer; native WSJT-X message handling still decides
- *      the resulting QSO behavior. Quick Call Requested is a one-shot action
- *      request that defaults false when absent. It is accepted only when the
- *      separate external Quick Call capability is enabled; the later Reply
- *      must repeat the exact Action Id and requested action.
+ *      the target Id and sender endpoint match exactly, and transmit state is
+ *      inactive. A passive or legacy request additionally requires the current
+ *      dial to match; it may switch mode and set the selected receive offset
+ *      while preserving the dial, AutoSeq, and Tx offset. Roster callability
+ *      is intentionally left to the configured peer; native WSJT-X message
+ *      handling still decides the resulting QSO behavior. Quick Call Requested
+ *      is a one-shot action request that defaults false when absent. It is
+ *      accepted only when the separate external Quick Call capability is
+ *      enabled; the later Reply must repeat the exact Action Id and requested
+ *      action.
+ *      Station Prepare Requested is an optional trailing field that defaults
+ *      false. For an operator-directed receive handoff or Quick Call it asks
+ *      WSJT-X to own the receive-side CAT transition to Dial Frequency before
+ *      accepting the decode. A request without this field never changes the
+ *      station.
  *
  * ExternalDecodeAck Out  18                     quint32
  *                         Id (unique key)        utf8
@@ -583,6 +590,34 @@
  *      column row registered in Band Activity and is empty on rejection.
  *      Quick Call Authorized is true only for an accepted, explicitly
  *      requested action that passed the receiver-side capability gate.
+ *
+ * ExternalTxPlan In      19                     quint32
+ *                         Id (exact target)      utf8
+ *                         Action Id              utf8
+ *                         Dial Frequency (Hz)    quint64
+ *                         Protocol Mode          utf8
+ *                         Requested Tx DF        quint32
+ *
+ *      Applies an operator-selected transmit offset to a live, action-bound
+ *      external Quick Call. WSJT-X validates the prepared receive state and
+ *      uses its native split implementation to configure the transmit VFO.
+ *      This message never enables transmission or asserts PTT.
+ *
+ * ExternalTxPlanAck Out  20                     quint32
+ *                         Id (unique key)        utf8
+ *                         Action Id              utf8
+ *                         Accepted               bool
+ *                         Reason                 utf8
+ *                         Dial Frequency (Hz)    quint64
+ *                         Protocol Mode          utf8
+ *                         Applied Rx DF          quint32
+ *                         Applied Tx DF          quint32
+ *                         Split                  bool
+ *                         Tx Dial Frequency (Hz) quint64
+ *
+ *      Reports the actual logical and CAT state reached for an
+ *      ExternalTxPlan. An accepted plan remains passive; the matching Reply
+ *      is still required before native Quick Call may enable transmission.
  */
 
 #include <QDataStream>
@@ -617,6 +652,8 @@ namespace NetworkMessage
       AnnotationInfo,
       ExternalDecode,
       ExternalDecodeAck,
+      ExternalTxPlan,
+      ExternalTxPlanAck,
       maximum_message_type_     // ONLY add new message types
                                 // immediately before here
     };

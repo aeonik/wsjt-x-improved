@@ -92,6 +92,11 @@ public:
                                    , QString const& protocol_mode, QString const& canonical_line
                                    , bool displayed, bool logged
                                    , bool quick_call_authorized);
+  Q_SLOT void external_tx_plan_ack (QString const& action_id, bool accepted
+                                    , QString const& reason, Frequency dial_frequency
+                                    , QString const& protocol_mode, quint32 applied_rx_df
+                                    , quint32 applied_tx_df, bool split
+                                    , Frequency tx_dial_frequency);
 
   // this signal is emitted if the server has requested a decode
   // window clear action
@@ -146,7 +151,15 @@ public:
                                  , quint64 slot_epoch_ms, qint32 snr, double delta_time
                                  , quint32 delta_frequency, QString const& mode_marker
                                  , QString const& message, bool low_confidence
-                                 , bool quick_call_requested);
+                                 , bool quick_call_requested
+                                 , bool station_prepare_requested);
+
+  // A live external Quick Call may separately request a Tx DF. MainWindow
+  // validates the prepared receive state and keeps this operation passive.
+  Q_SIGNAL void external_tx_plan (QString const& action_id
+                                  , Frequency dial_frequency
+                                  , QString const& protocol_mode
+                                  , quint32 requested_tx_df);
 
   // this signal is emitted when network errors occur or if a host
   // lookup fails
