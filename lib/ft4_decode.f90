@@ -24,7 +24,7 @@ module ft4_decode
 contains
 
    subroutine decode(this,callback,iwave,nQSOProgress,nfqso,    &
-      nfa,nfb,ndepth,lapcqonly,ncontest,mycall,hiscall)
+      nfa,nfb,ndepth,lapcqonly,ncontest,mycall,hiscall,tperiod)
       use timer_module, only: timer
       use packjt77
       include 'ft4/ft4_params.f90'
@@ -39,6 +39,7 @@ contains
       character*12 mycall,hiscall
       character*12 mycall0,hiscall0
       character*6 hhmmss
+      real, intent(in) :: tperiod
 
       complex cd2(0:NDMAX-1)                  !Complex waveform
       complex cb(0:NDMAX-1)
@@ -186,6 +187,9 @@ contains
       fa=nfa
       fb=nfb
       dd=iwave
+! NMAX accommodates the 2x-stretched FT2 buffer.  Ordinary FT4 callers
+! provide only 21*3456 samples, so keep the added tail out of its FFTs.
+      if(tperiod.gt.4.0) dd(21*3456+1:)=0.
 
 ! ndepth=3: 3 passes, bp+osd
 ! ndepth=2: 3 passes, bp only
@@ -193,6 +197,7 @@ contains
 
       max_iterations=40
       syncmin=1.18
+      if(tperiod.lt.4.0) syncmin=1.0
       dosubtract=.true.
       doosd=.true.
       nsp=3

@@ -14,7 +14,7 @@ Special cases allow other information such as add-on callsign prefixes
 aim is to compress the most common messages used for minimally valid
 QSOs into a fixed 72-bit length.
 
-Information payloads for FST4, FT4, FT8, Q65, and MSK144 contain 77 bits.
+Information payloads for FST4, FT2, FT4, FT8, Q65, and MSK144 contain 77 bits.
 The 5 additional bits are used to flag special message types used for
 nonstandard callsigns, contest exchanges, FT8 DXpedition Mode, and a
 few other possibilities.  Full details have been published in QEX, see
@@ -93,6 +93,22 @@ keying (4-GFSK) with Gaussian smoothing of frequency transitions.  The
 keying rate is 12000/576 = 20.8333 baud.  Each transmitted symbol
 conveys two bits, so the total number of channel symbols is 174/2 + 16
 + 2 = 105.  The total bandwidth is 4 × 20.8333 = 83.3 Hz.
+
+[[FT2PRO]]
+==== FT2
+
+FT2 is an experimental, fully open-source mode with 3.75-second T/R
+periods.  It uses the same 77-bit messages, LDPC (174,91) code,
+synchronization arrays, and 105-symbol 4-GFSK frame as FT4.  Its symbol
+length is halved to 288 samples at 12000 samples/s, giving a keying rate
+of 41.6667 baud, a nominal four-tone bandwidth of 166.7 Hz, and a frame
+duration of 2.52 seconds.  Over-the-air operation is compatible with
+the FT2 implementation introduced in _WSJT-X Improved_ 3.1.0.
+
+Because a complete transmit/receive cycle lasts only 7.5 seconds, FT2
+requires particularly accurate station clocks.  Treat the mode as
+experimental and keep normal time synchronization running while using
+it.
 
 [[FT8PRO]]
 ==== FT8
@@ -274,6 +290,7 @@ which the probability of decoding is 50% or higher.
 |FST4-300  |LDPC |  (240,101)| 4| 4-GFSK|  0.558  |  2.2  | 0.25| 286.7 | -35.3
 |FST4-900  |LDPC |  (240,101)| 4| 4-GFSK|  0.180 |  0.72 | 0.25| 887.5 | -40.2
 |FST4-1800 |LDPC |  (240,101)| 4| 4-GFSK|  0.089 |  0.36 | 0.25| 1792.0| -43.2
+|FT2  |LDPC |(174,91)| 4| 4-GFSK| 41.67 | 166.7 | 0.15| 2.52 | —
 |FT4  |LDPC |(174,91)| 4| 4-GFSK| 20.83 | 83.3 | 0.15| 5.04 | -17.5
 |FT8  |LDPC |(174,91)| 8| 8-GFSK| 6.25 | 50.0 | 0.27| 12.6 | -21
 |JT4A |K=32, r=1/2|(206,72)| 2| 4-FSK| 4.375| 17.5 | 0.50| 47.1 | -23

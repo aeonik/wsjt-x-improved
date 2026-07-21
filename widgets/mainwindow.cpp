@@ -296,7 +296,7 @@ namespace
                        , QString message_text)
   {
     auto const time_string = time.toString (
-      "~" == mode || "&" == mode || "+" == mode
+      "~" == mode || "&" == mode || "+" == mode || "*" == mode
       ? "hhmmss" : "hhmm");
     auto ap_pos = message_text.lastIndexOf (
       QRegularExpression {R"((?:\?\s)?(?:a[0-9]|q[0-9][0-9]?)$)"});
@@ -738,6 +738,7 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
   QActionGroup* modeGroup = new QActionGroup(this);
   ui->actionFST4->setActionGroup(modeGroup);
   ui->actionFST4W->setActionGroup(modeGroup);
+  ui->actionFT2->setActionGroup(modeGroup);
   ui->actionFT4->setActionGroup(modeGroup);
   ui->actionFT8->setActionGroup(modeGroup);
   ui->actionJT9->setActionGroup(modeGroup);
@@ -1215,7 +1216,7 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
 
   ui->labDXped->setVisible(SpecOp::NONE != m_specOp);
   ui->labDXped->setStyleSheet("QLabel {background-color: red; color: white;}");
-  ui->pbBestSP->setVisible(m_mode=="FT4");
+  ui->pbBestSP->setVisible(m_mode=="FT4" or m_mode=="FT2");
 
   update_foxLogWindow_rate(); // update the rate on the window
   check_button_color();
@@ -1898,6 +1899,7 @@ void MainWindow::set_application_font (QFont const& font)
           ui->houndButton->setMinimumWidth(50);                       // UR for normal + widescreen
           ui->ft8Button->setMinimumWidth(50);                         // UR for normal + widescreen
           ui->ft4Button->setMinimumWidth(50);                         // UR for normal + widescreen
+          ui->ft2Button->setMinimumWidth(50);                         // UR for normal + widescreen
           ui->msk144Button->setMinimumWidth(50);                      // UR for normal + widescreen
           ui->q65Button->setMinimumWidth(50);                         // UR for normal + widescreen
           ui->jt65Button->setMinimumWidth(50);                        // UR for normal + widescreen
@@ -1906,12 +1908,14 @@ void MainWindow::set_application_font (QFont const& font)
           ui->houndButton->setMaximumWidth(40);                       // UR for normal + widescreen
           ui->ft8Button->setMaximumWidth(40);                         // UR for normal + widescreen
           ui->ft4Button->setMaximumWidth(40);                         // UR for normal + widescreen
+          ui->ft2Button->setMaximumWidth(40);                         // UR for normal + widescreen
           ui->msk144Button->setMaximumWidth(40);                      // UR for normal + widescreen
           ui->q65Button->setMaximumWidth(40);                         // UR for normal + widescreen
           ui->jt65Button->setMaximumWidth(40);                        // UR for normal + widescreen
           ui->houndButton->setMinimumWidth(0);                        // UR for normal + widescreen
           ui->ft8Button->setMinimumWidth(0);                          // UR for normal + widescreen
           ui->ft4Button->setMinimumWidth(0);                          // UR for normal + widescreen
+          ui->ft2Button->setMinimumWidth(0);                          // UR for normal + widescreen
           ui->msk144Button->setMinimumWidth(0);                       // UR for normal + widescreen
           ui->q65Button->setMinimumWidth(0);                          // UR for normal + widescreen
           ui->jt65Button->setMinimumWidth(0);                         // UR for normal + widescreen
@@ -1922,6 +1926,7 @@ void MainWindow::set_application_font (QFont const& font)
       ui->houndButton->setMinimumWidth(50);                           // UR for normal + widescreen
       ui->ft8Button->setMinimumWidth(50);                             // UR for normal + widescreen
       ui->ft4Button->setMinimumWidth(50);                             // UR for normal + widescreen
+      ui->ft2Button->setMinimumWidth(50);                             // UR for normal + widescreen
       ui->msk144Button->setMinimumWidth(50);                          // UR for normal + widescreen
       ui->q65Button->setMinimumWidth(50);                             // UR for normal + widescreen
       ui->jt65Button->setMinimumWidth(50);                            // UR for normal + widescreen
@@ -1998,6 +2003,8 @@ void MainWindow::fixStop()
     m_hsymStop=50;
   } else if (m_mode=="FT4") {
   m_hsymStop=21;
+  } else if (m_mode=="FT2") {
+  m_hsymStop=23;
   } else if(m_mode=="FST4" or m_mode=="FST4W") {
     int stop[] = {39,85,187,387,1003,3107,6232};
     int stop_EME[] = {48,95,197,396,1012,3107,6232};
@@ -2219,6 +2226,7 @@ void MainWindow::dataSink(qint64 frames)
       }
       int samples=m_TRperiod*12000;
       if(m_mode=="FT4") samples=21*3456;
+      if(m_mode=="FT2") samples=23*1728;
 
       // the following is potential a threading hazard - not a good
       // idea to pass pointer to be processed in another thread
@@ -3468,7 +3476,7 @@ void MainWindow::keyPressEvent (QKeyEvent * e)
         if(e->modifiers() & Qt::ControlModifier) n+=100;
         if(e->modifiers() & Qt::ShiftModifier) {
           int offset=60;
-          if(m_mode=="FT4") offset=90;
+          if(m_mode=="FT4" or m_mode=="FT2") offset=90;
           ui->TxFreqSpinBox->setValue(ui->TxFreqSpinBox->value()-offset);
         } else{
           bumpFqso(n);
@@ -3484,7 +3492,7 @@ void MainWindow::keyPressEvent (QKeyEvent * e)
         if(e->modifiers() & Qt::ControlModifier) n+=100;
         if(e->modifiers() & Qt::ShiftModifier) {
           int offset=60;
-          if(m_mode=="FT4") offset=90;
+          if(m_mode=="FT4" or m_mode=="FT2") offset=90;
           ui->TxFreqSpinBox->setValue(ui->TxFreqSpinBox->value()+offset);
         } else {
           bumpFqso(n);
@@ -3931,6 +3939,8 @@ void MainWindow::setup_status_bar (bool vhf)
     mode_label.setStyleSheet ("QLabel{color: #000000; background-color: #99ff33}");
   } else if ("MSK144" == m_mode) {
     mode_label.setStyleSheet ("QLabel{color: #000000; background-color: #ff6666}");
+  } else if ("FT2" == m_mode) {
+    mode_label.setStyleSheet ("QLabel{color: #000000; background-color: #ffacda}");
   } else if ("FT4" == m_mode) {
     mode_label.setStyleSheet ("QLabel{color: #000000; background-color: #ff0099}");
   } else if ("FT8" == m_mode) {
@@ -4924,6 +4934,10 @@ void MainWindow::decode()                                       //decode()
     dec_data.params.nmode=5;
     m_BestCQpriority="";
   }
+  if(m_mode=="FT2") {
+    dec_data.params.nmode=52;
+    m_BestCQpriority="";
+  }
   if(m_mode=="FST4") dec_data.params.nmode=240;
   if(m_mode=="FST4W") dec_data.params.nmode=241;
   dec_data.params.ntxmode=dec_data.params.nmode;   // Is this used any more?
@@ -5010,7 +5024,7 @@ void MainWindow::decode()                                       //decode()
         decodeBusy(true);
       }
     }
-  if((m_mode=="FT4" or (m_mode=="FT8" and m_ihsym==41) or m_diskData) and
+  if(((m_mode=="FT4" or m_mode=="FT2") or (m_mode=="FT8" and m_ihsym==41) or m_diskData) and
      m_ActiveStationsWidget != NULL) {
     if(m_mode!="Q65") m_ActiveStationsWidget->erase();  //TEMP
   }
@@ -5123,7 +5137,7 @@ void MainWindow::decodeDone ()
     m_bNoMoreFiles=false;
   }
 
-  if((m_mode=="FT4" or m_mode=="FT8")
+  if(m_mode.startsWith ("FT")
      and m_latestDecodeTime>=0 and m_ActiveStationsWidget!=NULL) {
     if(!m_diskData and (m_nDecodes==0)) {
       m_latestDecodeTime = (QDateTime::currentMSecsSinceEpoch()/1000) % 86400;
@@ -5245,7 +5259,12 @@ void MainWindow::ARRL_Digi_Update(DecodedText dt)
     rc.audioFreq=dt.frequencyOffset();
     rc.snr=dt.snr();
     m_latestDecodeTime=dt.timeInSeconds();
-    rc.txEven = (m_latestDecodeTime % int(2*m_TRperiod)) > 0;
+    if (m_mode=="FT2") {
+      rc.txEven = static_cast<int> (std::round (
+        double(m_latestDecodeTime) / m_TRperiod)) % 2 != 0;
+    } else {
+      rc.txEven = (m_latestDecodeTime % int(2*m_TRperiod)) > 0;
+    }
     rc.ready2call=false;
     bool bCQ=dt.messageWords()[0].left(3)=="CQ ";
     if(bCQ or deGrid=="RR73" or deGrid=="73") rc.ready2call=true;
@@ -5506,7 +5525,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
   ignored = false;
   QString all_decodes;
   if(m_ActiveStationsWidget!=NULL) {
-    bDisplayPoints=(m_mode=="FT4" or m_mode=="FT8") and
+    bDisplayPoints=m_mode.startsWith ("FT") and
       (m_specOp==SpecOp::ARRL_DIGI or m_ActiveStationsWidget->isVisible());
   }
   while(proc_jt9.canReadLine()) {
@@ -5580,7 +5599,8 @@ void MainWindow::readFromStdout()                             //readFromStdout
                && (message0.contains("3.") || message0.contains("2.")))))))    // for such -1.9 < dt < 1.9
       )
     {
-    if (m_mode!="FT8" and m_mode!="FT4" and !m_mode.startsWith ("FST4") and m_mode!="Q65") {
+    if (m_mode!="FT8" and m_mode!="FT4" and m_mode!="FT2"
+        and !m_mode.startsWith ("FST4") and m_mode!="Q65") {
       //Pad 22-char msg to at least 37 chars
       line_read = line_read.left(44) + "              " + line_read.mid(44);
     }
@@ -5677,7 +5697,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
           }
 #endif
           DecodedText decodedtext1=decodedtext0;
-          if ((m_mode=="FT4" or m_mode=="FT8") and bDisplayPoints and decodedtext1.isStandardMessage()) {
+          if (m_mode.startsWith ("FT") and bDisplayPoints and decodedtext1.isStandardMessage()) {
             ARRL_Digi_Update(decodedtext1);
           }
 
@@ -5733,7 +5753,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
         QString text = decodedtext.string().replace("<","").replace(">","");   // for Wait & Reply/Call and filtering
 
         // FT4 NS (NCCC Sprints): Log QSO after receiving "mycall hiscall R hisgrid"
-        if (m_mode=="FT4" && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint() && m_hisCall!="" && m_hisGrid!="" &&
+        if ((m_mode=="FT4" or m_mode=="FT2") && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint() && m_hisCall!="" && m_hisGrid!="" &&
             text.contains(" " + m_config.my_callsign() + " " + m_hisCall + " R " + m_hisGrid.left(4))) {
           if (m_config.prompt_to_log() || m_config.autoLog()) logQSOTimer.start(0);
           QTimer::singleShot (500, [=] {
@@ -5749,16 +5769,16 @@ void MainWindow::readFromStdout()                             //readFromStdout
         }
 
         // Wait & Reply + FT4 NS (NCCC Sprints) reply to incoming RR73 messages
-        if ((m_mode=="FT8" or m_mode=="FT4" or m_mode=="Q65" or m_mode=="FST4" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="JT4") && m_hisCall!=""
+        if ((m_mode.startsWith ("FT") or m_mode=="Q65" or m_mode=="FST4" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="JT4") && m_hisCall!=""
             && text.contains(" " + m_config.my_callsign() + " " + m_hisCall) && ((!text.contains("73 ")
             && m_config.Wait_features_enabled() && !ui->autoButton->isChecked())
-            or (m_mode=="FT4" && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint()))) {
+            or ((m_mode=="FT4" or m_mode=="FT2") && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint()))) {
               if (SpecOp::HOUND==m_specOp && (text.mid(4,2).contains("15") or text.mid(4,2).contains("45"))) return;  // ignore stations calling in the wrong time slot
               tx_watchdog (false);
               m_bDoubleClicked = true;
               processMessage(decodedtext0);
               auto_tx_mode(true);
-              if (m_mode=="FT4" && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint()) {
+              if ((m_mode=="FT4" or m_mode=="FT2") && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint()) {
                 if (!no_logging) logQSOTimer.start(0);  // logging of stations not in contest mode
               } else {
                 if (m_config.Wait_features_enabled()) stopWRTimer.start(int(8000.0*m_TRperiod));    // Wait & Reply Tx max 8*TRperiod
@@ -5766,7 +5786,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
         }
 
         // Wait & Call
-        if (wait_and_call && (m_mode=="FT8" or m_mode=="FT4" or m_mode=="Q65" or m_mode=="FST4" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="JT4") &&
+        if (wait_and_call && (m_mode.startsWith ("FT") or m_mode=="Q65" or m_mode=="FST4" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="JT4") &&
             m_specOp!=SpecOp::FOX && ui->cbAutoSeq->isChecked() && m_hisCall!="" && !no_wait_and_call &&
             (text.contains("CQ " + m_hisCall) or text.contains(m_hisCall + " RR73")
              or text.contains(m_hisCall + " RRR") or text.contains(m_hisCall + " 73"))
@@ -5783,7 +5803,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
         // Filtering
         QString text2 = "";
         QStringList tw;
-        if (m_mode == "FT8" or m_mode == "FT4" or m_mode == "Q65" or m_mode == "FST4") {
+        if (m_mode.startsWith ("FT") or m_mode == "Q65" or m_mode == "FST4") {
           tw=text.mid(24).split(" ",SkipEmptyParts);
         } else {
           tw=text.mid(22).split(" ",SkipEmptyParts);
@@ -6249,7 +6269,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
             }
         }
 
-        if((m_mode=="FT4" or m_mode=="FT8") and bDisplayPoints and decodedtext1.isStandardMessage()) {
+        if(m_mode.startsWith ("FT") and bDisplayPoints and decodedtext1.isStandardMessage()) {
          QString deCall,deGrid;
          decodedtext.deCallAndGrid(/*out*/deCall,deGrid);
          bool bWorkedOnBand=(ui->decodedTextBrowser->CQPriority()!="New Call on Band") and ui->decodedTextBrowser->CQPriority()!="";
@@ -6449,7 +6469,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
           }
         });                                                  // UR delete for versions without alerts
 
-          if (m_bBestSPArmed && m_mode=="FT4" && CALLING == m_QSOProgress && !ignored && !filtered) {
+          if (m_bBestSPArmed && (m_mode=="FT4" or m_mode=="FT2") && CALLING == m_QSOProgress && !ignored && !filtered) {
             QString messagePriority=ui->decodedTextBrowser->CQPriority();
             if (messagePriority!="") {
               if (messagePriority=="New Call on Band"
@@ -6476,7 +6496,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
 //Right (Rx Frequency) window
       bool bDisplayRight=bAvgMsg;
       int audioFreq=decodedtext.frequencyOffset();
-      if(m_mode=="FT8" or m_mode=="FT4" or m_mode=="FST4" or m_mode=="Q65") {
+      if(m_mode.startsWith ("FT") or m_mode=="FST4" or m_mode=="Q65") {
         int ftol=10;
         if(m_mode=="Q65") ftol=ui->sbFtol->value();
         auto const& parts = decodedtext.string().remove("<").remove(">")
@@ -6552,7 +6572,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
       }
       if(m_mode=="Q65" and !bAvgMsg and !decodedtext.string().contains(m_baseCall)) bDisplayRight=false;
       if((m_mode=="JT4" or m_mode=="Q65" or m_mode=="JT65") and decodedtext.string().contains(m_baseCall) && ui->actionInclude_averaging->isVisible() && !ui->actionInclude_averaging->isChecked()) bDisplayRight=true;
-      if((m_mode=="FT8" or m_mode=="FT4") and SpecOp::FOX!=m_specOp && decodedtext0.string().replace("<","").replace(">","").contains(m_baseCall + " " + m_hisCall)) bDisplayRight=true;  // really all messages for us
+      if(m_mode.startsWith ("FT") and SpecOp::FOX!=m_specOp && decodedtext0.string().replace("<","").replace(">","").contains(m_baseCall + " " + m_hisCall)) bDisplayRight=true;  // really all messages for us
 
       // AutoSeq for JT65/JT4 short messages
       if ((m_mode=="JT65" or m_mode=="JT4") and m_config.enable_VHF_features() and ui->cbShMsgs->isChecked() && ui->cbAutoSeq->isChecked () && (abs(audioFreq - m_wideGraph->rxFreq()) <= 15)) {
@@ -6573,7 +6593,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
       if (bDisplayRight && !block_right_display) {
         // This msg is within 10 hertz of our tuned frequency, or a JT4 or JT65 avg, or contains MyCall
 
-        if(!pounce && (!m_bBestSPArmed or m_mode!="FT4")) {
+        if(!pounce && (!m_bBestSPArmed or (m_mode!="FT4" and m_mode!="FT2"))) {
           // insert blank line when band was changed
           if (m_config.insert_blank () && SpecOp::FOX!=m_specOp && m_band_changed && (m_currentBandPeriod == m_currentBand)) {
             if (ui->actionUse_Dark_Style->isChecked()) {
@@ -6639,7 +6659,7 @@ void MainWindow::readFromStdout()                             //readFromStdout
 
 //### I think this is where we are preventing Hounds from spotting Fox ###
       if(m_mode!="FT8" or (SpecOp::HOUND != m_specOp) or (SpecOp::HOUND == m_specOp and m_config.superFox())) {
-        if(m_mode=="FT8" or m_mode=="FT4" or m_mode=="Q65"
+        if(m_mode.startsWith ("FT") or m_mode=="Q65"
            or m_mode=="JT4" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="FST4") {
           auto_sequence (decodedtext, 25, 50);
         }
@@ -6782,7 +6802,7 @@ void MainWindow::pskPost (DecodedText const& decodedtext)
   QString grid;
   decodedtext.deCallAndGrid(/*out*/deCall,grid);
   int audioFrequency = decodedtext.frequencyOffset();
-  if(m_mode=="FT8" or m_mode=="MSK144" or m_mode=="FT4") {
+  if(m_mode.startsWith ("FT") or m_mode=="MSK144") {
     audioFrequency=decodedtext.string().mid(16,4).toInt();
   }
   int snr = decodedtext.snr();
@@ -6874,7 +6894,7 @@ void MainWindow::guiUpdate()
   // qDebug () << "DEBUG SF " << m_mode << m_TRperiod << m_nsps << (SpecOp::FOX==m_specOp) << m_config.superFox() << txDuration;
   double tx1=0.0;
   double tx2=txDuration;
-  if(m_mode=="FT8" or m_mode=="FT4") icw[0]=0;              //No CW ID in FT4 or FT8 mode
+  if(m_mode.startsWith ("FT")) icw[0]=0;                    //No CW ID in FT2, FT4, or FT8 mode
   if((icw[0]>0) and (!m_bFast9)) tx2 += icw[0]*2560.0/48000.0;  //Full length including CW ID
   if(tx2>m_TRperiod) tx2=m_TRperiod;
   if(!m_txFirst and m_mode!="WSPR" and m_mode!="FST4W") {
@@ -7075,7 +7095,7 @@ void MainWindow::guiUpdate()
         ui->txrb1->setChecked(true);
       }
 
-      if(m_mode=="FT4" and m_bBestSPArmed) {
+      if((m_mode=="FT4" or m_mode=="FT2") and m_bBestSPArmed) {
         m_BestCQpriority="";
         m_bBestSPArmed=false;
         ui->pbBestSP->setStyleSheet ("");
@@ -7111,7 +7131,7 @@ void MainWindow::guiUpdate()
                                   &m_currentMessageType);
       if(m_mode=="WSPR") genwspr_(message, msgsent, const_cast<int *> (itone),
                                     (FCL)22, (FCL)22);
-      if(m_mode=="MSK144" or m_mode=="FT8" or m_mode=="FT4"
+      if(m_mode=="MSK144" or m_mode.startsWith ("FT")
          or m_mode=="FST4" or m_mode=="FST4W" || "Q65" == m_mode) {
         if(m_mode=="MSK144") {
           genmsk_128_90_(message, &ichk, msgsent, const_cast<int *> (itone),
@@ -7163,13 +7183,14 @@ void MainWindow::guiUpdate()
             }
           }
         }
-        if(m_mode=="FT4") {
+        if(m_mode=="FT4" or m_mode=="FT2") {
           int ichk=0;
           char ft4msgbits[77];
           genft4_(message, &ichk, msgsent, const_cast<char *> (ft4msgbits),
                   const_cast<int *>(itone), (FCL)37, (FCL)37);
           int nsym=103;
           int nsps=4*576;
+          if(m_mode=="FT2") nsps=4*288;
           float fsample=48000.0;
           float f0=ui->TxFreqSpinBox->value() - m_XIT;
           int nwave=(nsym+2)*nsps;
@@ -7416,7 +7437,7 @@ void MainWindow::guiUpdate()
     }
   }
 
-  if(m_mode=="FT8" or m_mode=="MSK144" or m_mode=="FT4" or m_mode=="Q65") {
+  if(m_mode.startsWith ("FT") or m_mode=="MSK144" or m_mode=="Q65") {
     if(ui->txrb1->isEnabled() and
        (SpecOp::NA_VHF==m_specOp or
         SpecOp::FIELD_DAY==m_specOp or
@@ -7572,7 +7593,7 @@ void MainWindow::guiUpdate()
           if(SpecOp::FOX==m_specOp and ui->tabWidget->currentIndex()==1 and foxcom_.nslots==1) {
               t=m_fm1.trimmed();
           }
-          if(m_mode=="FT4") t="Tx: "+ m_currentMessage;
+          if(m_mode=="FT4" or m_mode=="FT2") t="Tx: "+ m_currentMessage;
           tx_status_label.setText(t.trimmed());
         }
       }
@@ -7849,7 +7870,7 @@ void MainWindow::on_txrb4_doubleClicked ()
   auto const& my_callsign = m_config.my_callsign ();
   auto is_compound = my_callsign != m_baseCall;
   m_send_RR73 = !((is_compound && !shortList (my_callsign)) || m_send_RR73);
-  if(m_mode=="FT4") m_send_RR73=true;
+  if(m_mode=="FT4" or m_mode=="FT2") m_send_RR73=true;
   genStdMsgs (m_rpt);
 }
 
@@ -7921,7 +7942,7 @@ void MainWindow::on_txb4_doubleClicked()
   auto const& my_callsign = m_config.my_callsign ();
   auto is_compound = my_callsign != m_baseCall;
   m_send_RR73 = !((is_compound && !shortList (my_callsign)) || m_send_RR73);
-  if(m_mode=="FT4") m_send_RR73=true;
+  if(m_mode=="FT4" or m_mode=="FT2") m_send_RR73=true;
   genStdMsgs (m_rpt);
 }
 
@@ -8005,7 +8026,13 @@ void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
     }
     return;
   }
-  int nmod = fmod(double(message.timeInSeconds()),2.0*m_TRperiod);
+  int nmod;
+  if(m_mode=="FT2") {
+    int period = static_cast<int> (std::round (double(message.timeInSeconds()) / m_TRperiod));
+    nmod = period % 2;
+  } else {
+    nmod = fmod(double(message.timeInSeconds()),2.0*m_TRperiod);
+  }
   if(ui->txFirstCheckBox->isVisible() && !ui->txFirstCheckBox->isEnabled() && (
         (nmod!=0 && !ui->txFirstCheckBox->isChecked()) or
         (nmod==0 && ui->txFirstCheckBox->isChecked()))) {
@@ -8086,7 +8113,13 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
     }
   }
 
-  int nmod = fmod(double(message.timeInSeconds()),2.0*m_TRperiod);
+  int nmod;
+  if(m_mode=="FT2") {
+    int period = static_cast<int> (std::round (double(message.timeInSeconds()) / m_TRperiod));
+    nmod = period % 2;
+  } else {
+    nmod = fmod(double(message.timeInSeconds()),2.0*m_TRperiod);
+  }
   m_txFirst=(nmod!=0);
   if(SpecOp::HOUND == m_specOp) m_txFirst=false;          //Hound must not transmit first
   if(SpecOp::FOX == m_specOp) m_txFirst=true;             //Fox must always transmit first
@@ -8152,7 +8185,7 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
 
   QString firstcall = message.call();
   if(firstcall.length()>=4 and firstcall.mid(0,3)=="CQ ") firstcall="CQ";
-  if(!m_bFastMode and (!m_config.enable_VHF_features() or m_mode=="FT8" or m_mode=="FT4" or m_mode=="FST4")) {
+  if(!m_bFastMode and (!m_config.enable_VHF_features() or m_mode.startsWith ("FT") or m_mode=="FST4")) {
     // Don't change Tx freq if in a fast mode, or VHF features enabled; also not if a
     // station is calling me, unless CTRL or SHIFT is held down.
     if ((Radio::is_callsign (firstcall)
@@ -8165,7 +8198,7 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
         ui->TxFreqSpinBox->setValue(frequency);
       }
       if(m_mode != "JT4" && m_mode != "JT65" && !m_mode.startsWith ("JT9") &&
-         m_mode != "Q65" && m_mode!="FT8" && m_mode!="FT4" && m_mode!="FST4") {
+         m_mode != "Q65" && !m_mode.startsWith ("FT") && m_mode!="FST4") {
         return QStringLiteral ("active mode does not support this contact action");
       }
     }
@@ -8235,7 +8268,7 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
       return QStringLiteral ("EU VHF contest message does not match the current partner");
     }
 
-    bool bContestOK=(m_mode=="FT4" or m_mode=="FT8" or m_mode=="Q65" or m_mode=="MSK144");
+    bool bContestOK=(m_mode.startsWith ("FT") or m_mode=="Q65" or m_mode=="MSK144");
     if(message_words.size () > 4   // enough fields for a normal message
        && (message_words.at(2).contains(m_baseCall) || "DE" == message_words.at(2))
        && (message_words.at(3).contains(qso_partner_base_call) or m_bDoubleClicked
@@ -8247,7 +8280,7 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
           setTxMsg(3);
           m_QSOProgress=ROGER_REPORT;
           // FT4 NS (NCCC Sprints): Log QSO after sending "hiscall mycall R mygrid"
-          if (SpecOp::NA_VHF==m_specOp && m_mode=="FT4" && m_config.NCCC_Sprint()) {
+          if (SpecOp::NA_VHF==m_specOp && (m_mode=="FT4" or m_mode=="FT2") && m_config.NCCC_Sprint()) {
               if (m_auto && (m_config.prompt_to_log() || m_config.autoLog())) logQSOTimer.start(0);
               QTimer::singleShot (int(850.0*m_TRperiod), [=] {
                 auto_tx_mode(false);
@@ -8305,7 +8338,7 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
              || (word_3_as_number == 73 && ROGERS == m_QSOProgress)
              || "RR73" == word_3
              || ("R" == word_3 && m_QSOProgress != REPORT))) {
-          if(m_mode=="FT4" and "RR73" == word_3) m_dateTimeRcvdRR73=QDateTime::currentDateTimeUtc();
+          if((m_mode=="FT4" or m_mode=="FT2") and "RR73" == word_3) m_dateTimeRcvdRR73=QDateTime::currentDateTimeUtc();
           m_bTUmsg=false;
           m_nextCall="";   //### Temporary: disable use of "TU;" message
           if(SpecOp::RTTY == m_specOp and m_nextCall!="") {
@@ -8325,7 +8358,7 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
             if (false)              // Always Send 73 after receiving RRR or RR73, even in contest mode.
               {
                 if (m_config.prompt_to_log() || m_config.autoLog()) {
-                  if (!(m_mode=="FT4" && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint())) logQSOTimer.start(0);
+                  if (!((m_mode=="FT4" or m_mode=="FT2") && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint())) logQSOTimer.start(0);
                 }
                 else {
                   cease_auto_Tx_after_QSO ();
@@ -8348,7 +8381,7 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
             else if (ROGERS == m_QSOProgress)
               {
                 if (m_config.prompt_to_log() || m_config.autoLog()) {
-                  if (!(m_mode=="FT4" && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint())) logQSOTimer.start(0);
+                  if (!((m_mode=="FT4" or m_mode=="FT2") && SpecOp::NA_VHF==m_specOp && m_config.NCCC_Sprint())) logQSOTimer.start(0);
                 }
                 else {
                   cease_auto_Tx_after_QSO ();
@@ -8376,7 +8409,7 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
             }
         } else if((m_QSOProgress >= REPORT
                    || (m_QSOProgress >= REPLYING &&
-                   (m_mode=="MSK144" or m_mode=="FT8" or m_mode=="FT4" || "Q65" == m_mode)))
+                   (m_mode=="MSK144" or m_mode.startsWith ("FT") || "Q65" == m_mode)))
                   && word_3.startsWith ('R')) {
           m_ntx=4;
           m_QSOProgress = ROGERS;
@@ -8540,7 +8573,7 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
       message.report (m_baseCall, Radio::base_callsign(ui->dxCallEntry->text()), m_rptRcvd);
     }
 
-  if (!m_bSentReport || base_call != qso_partner_base_call || m_mode == "FT8" || m_mode == "FT4"
+  if (!m_bSentReport || base_call != qso_partner_base_call || m_mode.startsWith ("FT")
           || m_mode == "FST4") // Change report within a QSO
     {
       auto n = message.report ().toInt ();
@@ -8561,7 +8594,7 @@ QString MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModi
     genStdMsgs (QString::number (ui->rptSpinBox->value ()));
   }
   if(m_transmitting && allow_auto_enable) m_restart=true;
-  if (auto_seq && !m_bDoubleClicked && m_mode!="FT4") {
+  if (auto_seq && !m_bDoubleClicked && m_mode!="FT4" && m_mode!="FT2") {
     return QStringLiteral ("Auto Seq handled the message without a manual Quick Call transition");
   }
   if(allow_auto_enable && m_config.quick_call() && m_bDoubleClicked) auto_tx_mode(true);
@@ -8620,7 +8653,7 @@ void MainWindow::genCQMsg ()
 
     QString t=ui->tx6->text();
     QStringList tlist=t.split(" ");
-    if((m_mode=="FT4" or m_mode=="FT8" or m_mode=="MSK144" || "Q65" == m_mode) and
+    if((m_mode.startsWith ("FT") or m_mode=="MSK144" || "Q65" == m_mode) and
        SpecOp::NONE != m_specOp and SpecOp::HOUND != m_specOp and SpecOp::Q65_PILEUP != m_specOp and
        ( tlist.at(1)==my_callsign or
          tlist.at(2)==my_callsign ) and
@@ -8670,7 +8703,7 @@ bool MainWindow::stdCall(QString const& w)
 
 bool MainWindow::is77BitMode () const
 {
-  return "FT8" == m_mode || "FT4" == m_mode || "MSK144" == m_mode
+  return m_mode.startsWith ("FT") || "MSK144" == m_mode
     || "FST4" == m_mode || "Q65" == m_mode;
 }
 
@@ -8772,7 +8805,7 @@ void MainWindow::genStdMsgs(QString rpt, bool unconditional)
       msgtype(t + sent, ui->tx2);
       if(sent==rpt) msgtype(t + "R" + sent, ui->tx3);
       if(sent!=rpt) msgtype(t + "R " + sent, ui->tx3);
-      if(m_mode=="FT4" and SpecOp::RTTY==m_specOp) {
+      if((m_mode=="FT4" or m_mode=="FT2") and SpecOp::RTTY==m_specOp) {
         QDateTime now=QDateTime::currentDateTimeUtc();
         int sinceTx3 = m_dateTimeSentTx3.secsTo(now);
         int sinceRR73 = m_dateTimeRcvdRR73.secsTo(now);
@@ -8814,7 +8847,7 @@ void MainWindow::genStdMsgs(QString rpt, bool unconditional)
     }
 
     t=t0 + (m_send_RR73 ? "RR73" : "RRR");
-    if((m_mode=="MSK144" and !m_bShMsgs) or m_mode=="FT8" or m_mode=="FT4" || m_mode == "FST4" || m_mode == "Q65") {
+    if((m_mode=="MSK144" and !m_bShMsgs) or m_mode.startsWith ("FT") || m_mode == "FST4" || m_mode == "Q65") {
       if(!bHisCall and bMyCall) t=hisCall + " <" + my_callsign + "> " + (m_send_RR73 ? "RR73" : "RRR");
       if(bHisCall and !bMyCall) t="<" + hisCall + "> " + my_callsign + " " + (m_send_RR73 ? "RR73" : "RRR");
     }
@@ -8822,7 +8855,7 @@ void MainWindow::genStdMsgs(QString rpt, bool unconditional)
     msgtype(t, ui->tx4);
 
     t=t0 + "73";
-    if((m_mode=="MSK144" and !m_bShMsgs) or m_mode=="FT8" or m_mode=="FT4" || m_mode == "FST4" || m_mode == "Q65") {
+    if((m_mode=="MSK144" and !m_bShMsgs) or m_mode.startsWith ("FT") || m_mode == "FST4" || m_mode == "Q65") {
       if(!bHisCall and bMyCall) t=hisCall + " <" + my_callsign + "> 73";
       if(bHisCall and !bMyCall) t="<" + hisCall + "> " + my_callsign + " 73";
     }
@@ -9123,7 +9156,7 @@ void MainWindow::msgtype(QString t, QLineEdit* tx)               //msgtype()
 //### Check this stuff ###
   if(itype==7 and m_config.enable_VHF_features() and m_mode=="JT65") shortMsg=true;
   if(m_mode=="MSK144" and t.mid(0,1)=="<") text=false;
-  if((m_mode=="MSK144" or m_mode=="FT8" or m_mode=="FT4" || "Q65" == m_mode) and
+  if((m_mode=="MSK144" or m_mode.startsWith ("FT") || "Q65" == m_mode) and
      SpecOp::NA_VHF==m_specOp) {
     int i0=t.trimmed().length()-7;
     if(t.mid(i0,3)==" R ") text=false;
@@ -9210,7 +9243,7 @@ void MainWindow::on_RoundRobin_currentTextChanged(QString text)
 
 void MainWindow::on_DX_Call_Button_clicked (bool checked)
 {
-  if((m_mode=="FT8" or m_mode=="FT4" or m_mode=="Q65" or m_mode=="FST4" or m_mode=="MSK144") &&
+  if((m_mode.startsWith ("FT") or m_mode=="Q65" or m_mode=="FST4" or m_mode=="MSK144") &&
      (m_specOp==SpecOp::NONE or m_specOp==SpecOp::HOUND) && ui->cbAutoSeq->isChecked() && m_hisCall!="" && checked) {
       wait_and_call = true;       // toggle Wait & Call on when allowed
   } else {
@@ -9383,56 +9416,56 @@ void MainWindow::mousePressEvent(QMouseEvent *event)    // mouse press events
       ui->txb5->clearFocus();
   }
   // Toggle FT8 DXp frequencies
-  if(ui->pb80->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4")) {
+  if(ui->pb80->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4" || m_mode=="FT2")) {
     keep_frequency = true;
     setRig(3567000);
     QTimer::singleShot (250, [=] {keep_frequency = false;});
     setXIT (ui->TxFreqSpinBox->value ());
     ui->pb80->clearFocus();
   }
-  if(ui->pb40->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4")) {
+  if(ui->pb40->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4" || m_mode=="FT2")) {
     keep_frequency = true;
     setRig(7056000);
     QTimer::singleShot (250, [=] {keep_frequency = false;});
     setXIT (ui->TxFreqSpinBox->value ());
     ui->pb40->clearFocus();
   }
-  if(ui->pb30->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4")) {
+  if(ui->pb30->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4" || m_mode=="FT2")) {
     keep_frequency = true;
     setRig(10131000);
     QTimer::singleShot (250, [=] {keep_frequency = false;});
     setXIT (ui->TxFreqSpinBox->value ());
     ui->pb30->clearFocus();
   }
-  if(ui->pb20->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4")) {
+  if(ui->pb20->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4" || m_mode=="FT2")) {
     keep_frequency = true;
     setRig(14090000);
     QTimer::singleShot (250, [=] {keep_frequency = false;});
     setXIT (ui->TxFreqSpinBox->value ());
     ui->pb20->clearFocus();
   }
-  if(ui->pb17->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4")) {
+  if(ui->pb17->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4" || m_mode=="FT2")) {
     keep_frequency = true;
     setRig(18095000);
     QTimer::singleShot (250, [=] {keep_frequency = false;});
     setXIT (ui->TxFreqSpinBox->value ());
     ui->pb17->clearFocus();
   }
-  if(ui->pb15->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4")) {
+  if(ui->pb15->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4" || m_mode=="FT2")) {
     keep_frequency = true;
     setRig(21091000);
     QTimer::singleShot (250, [=] {keep_frequency = false;});
     setXIT (ui->TxFreqSpinBox->value ());
     ui->pb15->clearFocus();
   }
-  if(ui->pb12->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4")) {
+  if(ui->pb12->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4" || m_mode=="FT2")) {
     keep_frequency = true;
     setRig(24911000);
     QTimer::singleShot (250, [=] {keep_frequency = false;});
     setXIT (ui->TxFreqSpinBox->value ());
     ui->pb12->clearFocus();
   }
-  if(ui->pb10->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4")) {
+  if(ui->pb10->hasFocus() && (event->button() & Qt::RightButton) && (m_mode=="FT8" || m_mode=="FT4" || m_mode=="FT2")) {
     keep_frequency = true;
     setRig(28091000);
     QTimer::singleShot (250, [=] {keep_frequency = false;});
@@ -10446,7 +10479,7 @@ void MainWindow::on_logQSOButton_clicked()                 //Log QSO button
       markStandardCallerQueueQsoComplete (true);
     }
   if (!(m_config.repeat_Tx() && (m_mode=="MSK144" or m_mode=="Q65"))) {
-    if (SpecOp::NA_VHF==m_specOp && m_mode=="FT4" && m_config.NCCC_Sprint()) {
+  if (SpecOp::NA_VHF==m_specOp && (m_mode=="FT4" or m_mode=="FT2") && m_config.NCCC_Sprint()) {
       QTimer::singleShot (int(850.0*m_TRperiod), [=] {cease_auto_Tx_after_QSO ();});
     } else {
       cease_auto_Tx_after_QSO ();
@@ -10702,9 +10735,9 @@ void MainWindow::displayWidgets(qint64 n)
     if(i==37) ui->sbMaxDrift->setVisible(b);
     j=j>>1;
   }
-  ui->pbBestSP->setVisible(m_mode=="FT4");
+  ui->pbBestSP->setVisible(m_mode=="FT4" or m_mode=="FT2");
   b=false;
-  if(m_mode=="FT4" or m_mode=="FT8" || "Q65" == m_mode) {
+  if(m_mode.startsWith ("FT") || "Q65" == m_mode) {
   b=SpecOp::EU_VHF==m_specOp or
     ( SpecOp::RTTY==m_specOp and
       (m_config.RTTY_Exchange()=="DX" or m_config.RTTY_Exchange()=="#") );
@@ -10861,6 +10894,75 @@ void MainWindow::on_actionFT4_triggered()
   ui->txFirstCheckBox->setEnabled(true);
   chkFT4();
   statusChanged();
+}
+
+void MainWindow::on_actionFT2_triggered()
+{
+  // FT2 uses a different half-symbol cadence.  Stop the current capture
+  // before changing FFT/block sizes so no old-mode block reaches jt9.
+  bool const resume_monitoring = m_monitoring;
+  monitor(false);
+  if (m_decoderBusy)
+    {
+      to_jt9(m_ihsym,-1,-1);
+      decodeDone();
+    }
+
+  if (!m_externalModeSwitch)
+    {
+      QTimer::singleShot (50, [=] {
+        ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
+        ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
+        on_sbSubmode_valueChanged(ui->sbSubmode->value());
+        ui->cbHoldTxFreq->setChecked (HoldTxFreqStatus);
+      });
+    }
+
+  m_mode="FT2";
+  if(m_specOp==SpecOp::HOUND) {
+    m_config.setSpecial_None();
+    m_specOp=m_config.special_op_id();
+  }
+  m_TRperiod=3.75;
+  bool bVHF=m_config.enable_VHF_features();
+  m_bFast9=false;
+  m_bFastMode=false;
+  WSPR_config(false);
+  switch_mode (Modes::FT2);
+  m_nsps=3456;
+  m_FFTSize = m_nsps/2;
+  Q_EMIT FFTSize (m_FFTSize);
+  m_hsymStop=23;
+  setup_status_bar (bVHF);
+  m_toneSpacing=12000.0/288.0;
+  ui->actionFT2->setChecked(true);
+  m_wideGraph->setMode(m_mode);
+  m_send_RR73=true;
+  VHF_features_enabled(bVHF);
+  if (!m_externalModeSwitch) ui->cbAutoSeq->setChecked(true);
+  m_fastGraph->hide();
+  m_wideGraph->show();
+  ui->rh_decodes_headings_label->setText("  UTC   dB   DT Freq    " + tr ("Message"));
+  m_wideGraph->setPeriod(m_TRperiod,m_nsps);
+  m_modulator->setTRPeriod(m_TRperiod); // TODO - not thread safe
+  m_detector->setTRPeriod(m_TRperiod);  // TODO - not thread safe
+  ui->rh_decodes_title_label->setText(tr ("Rx Frequency"));
+  ui->lh_decodes_title_label->setText(tr ("Band Activity"));
+  ui->lh_decodes_headings_label->setText("  UTC   dB   DT Freq    " + tr ("Message"));
+//                         01234567890123456789012345678901234567
+  displayWidgets(nWidgets("11101000010011100001000000011000100000"));
+  ui->txrb2->setEnabled(true);
+  ui->txrb4->setEnabled(true);
+  ui->txrb5->setEnabled(true);
+  ui->txrb6->setEnabled(true);
+  ui->txb2->setEnabled(true);
+  ui->txb4->setEnabled(true);
+  ui->txb5->setEnabled(true);
+  ui->txb6->setEnabled(true);
+  ui->txFirstCheckBox->setEnabled(true);
+  chkFT4();
+  statusChanged();
+  if (resume_monitoring) monitor(true);
 }
 
 void MainWindow::on_actionFT8_triggered()
@@ -11584,6 +11686,7 @@ void MainWindow::fast_config(bool b)
 
 void MainWindow::on_TxFreqSpinBox_valueChanged(int n)
 {
+  if (m_transmitting && (m_mode=="FT4" or m_mode=="FT2")) return;
   if (m_config.superFox() && m_specOp==SpecOp::FOX && n!=750) {
     ui->TxFreqSpinBox->setValue(750);
     m_wideGraph->setTxFreq(750);
@@ -12091,7 +12194,7 @@ void MainWindow::setXIT(int n, Frequency base)
   if (!(m_bSimplex || (SpecOp::FOX==m_specOp && m_config.superFox()))) {
     // m_bSimplex is false, so we can use split mode if requested
     if (m_config.split_mode () && (!m_config.enable_VHF_features () ||
-        m_mode=="FT4" || m_mode == "FT8" || m_mode=="FST4")) {
+        m_mode.startsWith ("FT") || m_mode=="FST4")) {
       // Don't use XIT for VHF & up
       m_XIT=(n/500)*500 - 1500;
     }
@@ -12131,8 +12234,9 @@ void MainWindow::setFreq4(int rxFreq, int txFreq)
     ui->WSPRfreqSpinBox->setValue(txFreq);
   } else {
     if (ui->TxFreqSpinBox->isEnabled ()) {
+      if (m_transmitting && (m_mode=="FT4" or m_mode=="FT2")) return;
       ui->TxFreqSpinBox->setValue(txFreq);
-      if ("FT8" == m_mode || "FT4" == m_mode || m_mode=="FST4")
+      if (m_mode.startsWith ("FT") || m_mode=="FST4")
         {
           // we need to regenerate the current transmit waveform for
           // GFSK modulated modes
@@ -12160,7 +12264,7 @@ void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const&
                                         // (caveat - DX Lab Suite Commander)
     if (m_tx_when_ready && g_iptt) {    // waiting to Tx and still needed
       int ms_delay=1000*m_config.txDelay();
-      if(m_mode=="FT4") ms_delay=20;
+      if(m_mode=="FT4" or m_mode=="FT2") ms_delay=20;
       ptt1Timer.start(ms_delay); //Start-of-transmission sequencer delay
       m_tx_when_ready = false;
     }
@@ -12344,7 +12448,7 @@ void MainWindow::transmit (double snr)
            true, false, snr, m_TRperiod);
   }
 
-  if((m_mode=="FT4" or m_mode=="FT8") and m_maxPoints>0 and SpecOp::ARRL_DIGI==m_specOp) {
+  if(m_mode.startsWith ("FT") and m_maxPoints>0 and SpecOp::ARRL_DIGI==m_specOp) {
     ui->dxCallEntry->setText(m_deCall);
     ui->dxGridEntry->setText(m_deGrid);
     genStdMsgs("-10");
@@ -12374,6 +12478,15 @@ void MainWindow::transmit (double snr)
     toneSpacing=-2.0;                     //Transmit a pre-computed, filtered waveform.
     Q_EMIT sendMessage (m_mode, NUM_FT4_SYMBOLS,
            576.0, ui->TxFreqSpinBox->value() - m_XIT,
+           toneSpacing, m_soundOutput, m_config.audio_output_channel(),
+           true, false, snr, m_TRperiod);
+  }
+
+  if (m_mode == "FT2") {
+    m_dateTimeSentTx3=QDateTime::currentDateTimeUtc();
+    toneSpacing=-2.0;                     //Transmit a pre-computed, filtered waveform.
+    Q_EMIT sendMessage (m_mode, NUM_FT2_SYMBOLS,
+           288.0, ui->TxFreqSpinBox->value() - m_XIT,
            toneSpacing, m_soundOutput, m_config.audio_output_channel(),
            true, false, snr, m_TRperiod);
   }
@@ -12907,8 +13020,8 @@ void MainWindow::rollbackExternalStationState (
       auto xit = qint64 {0};
       if (!(m_bSimplex || (SpecOp::FOX == m_specOp && m_config.superFox ()))
           && m_config.split_mode ()
-          && (!m_config.enable_VHF_features () || m_mode == "FT4"
-              || m_mode == "FT8" || m_mode == "FST4"))
+          && (!m_config.enable_VHF_features () || m_mode.startsWith ("FT")
+              || m_mode == "FST4"))
         xit = (static_cast<qint64> (record.prior_tx_df) / 500) * 500 - 1500;
       auto const base = static_cast<qint64> (record.prior_tx_dial) - xit;
       if (base <= 0)
@@ -13581,7 +13694,7 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
         });
     };
   QString format_string {"%1 %2 %3 %4 %5 %6"};
-  auto const& time_string = time.toString ("~" == mode || "&" == mode || "+" == mode
+  auto const& time_string = time.toString ("~" == mode || "&" == mode || "+" == mode || "*" == mode
                                            || (m_TRperiod < 60. && ("`" == mode || ":" == mode))
                                            ? "hhmmss" : "hhmm");
   auto text = message_text;
@@ -14526,7 +14639,7 @@ void MainWindow::on_cbCQonly_toggled(bool)
 
 void MainWindow::on_cbAutoSeq_toggled(bool b)
 {
-  ui->respondComboBox->setVisible((m_mode=="FT8" or m_mode=="FT4" or m_mode=="FST4"
+  ui->respondComboBox->setVisible((m_mode.startsWith ("FT") or m_mode=="FST4"
       or m_mode=="Q65" or m_mode=="MSK144" or m_mode=="JT65" or m_mode=="JT9") and b);
   if (standardCallerQueueEnabled ())
     {
@@ -15756,7 +15869,7 @@ bool MainWindow::write_all_impl (QString const& txRx, QString const& message
 
 void MainWindow::chkFT4()
 {
-  if(m_mode!="FT4") return;
+  if(m_mode!="FT4" and m_mode!="FT2") return;
   ui->cbAutoSeq->setEnabled(true);
   ui->respondComboBox->setVisible(true);
   ui->respondComboBox->setEnabled(true);
@@ -15799,6 +15912,7 @@ void MainWindow::on_pbBestSP_clicked()
 void MainWindow::set_mode (QString const& mode)
 {
     if ("FT4" == mode) on_actionFT4_triggered ();
+    else if ("FT2" == mode) on_actionFT2_triggered ();
     else if ("FST4" == mode) on_actionFST4_triggered ();
     else if ("FST4W" == mode) on_actionFST4W_triggered ();
     else if ("FT8" == mode) on_actionFT8_triggered ();
@@ -15814,7 +15928,7 @@ void MainWindow::set_mode (QString const& mode)
 
 void MainWindow::configActiveStations()
 {
-  if (m_ActiveStationsWidget != NULL and (m_mode == "Q65" or m_mode == "FT4" or m_mode == "FT8")) {
+  if (m_ActiveStationsWidget != NULL and (m_mode == "Q65" or m_mode.startsWith ("FT"))) {
     if (m_specOp == SpecOp::Q65_PILEUP) {
       m_ActiveStationsWidget->displayRecentStations("Q65-pileup", "");
     } else {
@@ -15973,6 +16087,11 @@ void MainWindow::on_ft8Button_clicked()
 void MainWindow::on_ft4Button_clicked()
 {
     on_actionFT4_triggered();
+}
+
+void MainWindow::on_ft2Button_clicked()
+{
+    on_actionFT2_triggered();
 }
 
 void MainWindow::on_msk144Button_clicked()
@@ -16647,7 +16766,7 @@ void MainWindow::on_actionUse_Dark_Style_triggered (bool checked)
 void MainWindow::check_button_color()
 {
     // Yellow background for the DX Call and Enable Tx buttons when the rig is allowed to Tx automatically
-    if((((m_mode=="FT8" or m_mode=="FT4" or m_mode=="Q65" or m_mode=="FST4" or m_mode=="MSK144" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="JT4") &&
+    if((((m_mode.startsWith ("FT") or m_mode=="Q65" or m_mode=="FST4" or m_mode=="MSK144" or m_mode=="JT65" or m_mode=="JT9" or m_mode=="JT4") &&
           m_specOp==SpecOp::NONE && ui->cbAutoSeq->isChecked() && ui->cbAutoSeq->isChecked()
           && m_config.Wait_features_enabled()) or m_specOp==SpecOp::HOUND) && m_hisCall!="") {
         if (ui->DX_Call_Button->isChecked()) {
@@ -16781,6 +16900,15 @@ void MainWindow::check_button_color()
              ui->ft4Button->setStyleSheet("QPushButton {background-color: #505F69; border: 1px solid #32414B; color: #F0F0F0; border-radius: 4px; padding: 3px; outline: none; min-width: 3em;}");
           } else {
              ui->ft4Button->setStyleSheet("QPushButton {background-color: #e1e1e1; border: 1px solid #adadad; border-radius: 0px; padding: 3px; outline: none; min-width: 3em;}");
+          }
+      }
+      if (m_mode=="FT2") {
+          ui->ft2Button->setStyleSheet("QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none; min-width: 3em;}");
+      } else {
+          if (m_useDarkStyle) {
+             ui->ft2Button->setStyleSheet("QPushButton {background-color: #505F69; border: 1px solid #32414B; color: #F0F0F0; border-radius: 4px; padding: 3px; outline: none; min-width: 3em;}");
+          } else {
+             ui->ft2Button->setStyleSheet("QPushButton {background-color: #e1e1e1; border: 1px solid #adadad; border-radius: 0px; padding: 3px; outline: none; min-width: 3em;}");
           }
       }
       if (m_mode=="MSK144") {
