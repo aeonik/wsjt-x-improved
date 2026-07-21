@@ -87,6 +87,7 @@ public:
       , split_ {Split::unknown}
       , ptt_ {false}
       , power_ {0}
+      , power_setting_ {0}
       , swr_ {0}
       , tune_ {false}
     {
@@ -100,6 +101,7 @@ public:
     bool ptt () const {return ptt_;}
     bool tune() const {return tune_;}
     unsigned int power () const {return power_;}
+    unsigned int power_setting () const {return power_setting_;}
     unsigned int swr () const {return swr_;}
 
     void online (bool state) {online_ = state;}
@@ -110,6 +112,7 @@ public:
     void ptt (bool state) {ptt_ = state;}
     void tune (bool state) {tune_ = state;}
     void power (unsigned int mwpower) {power_ = mwpower;}
+    void power_setting (unsigned int mwpower) {power_setting_ = mwpower;}
     void swr (unsigned int mswr) {swr_ = mswr;}
 
   private:
@@ -120,6 +123,7 @@ public:
     enum class Split {unknown, off, on} split_;
     bool ptt_;
     unsigned int power_;
+    unsigned int power_setting_;
     unsigned int swr_;
     bool tune_;
 

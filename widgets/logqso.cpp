@@ -210,7 +210,8 @@ void LogQSO::storeSettings () const
 void LogQSO::initLogQSO(QString const& hisCall, QString const& hisGrid, QString mode,
                         QString const& rptSent, QString const& rptRcvd,
                         QDateTime const& dateTimeOn, QDateTime const& dateTimeOff,
-                        Radio::Frequency dialFreq, bool noSuffix, QString xSent, QString xRcvd)
+                        Radio::Frequency dialFreq, bool noSuffix, QString xSent, QString xRcvd,
+                        QString const& txPower)
 {
   if(!isHidden()) return;
 
@@ -225,7 +226,11 @@ void LogQSO::initLogQSO(QString const& hisCall, QString const& hisGrid, QString 
   ui->call->setText (hisCall);
   ui->grid->setText (hisGrid);
   ui->name->clear ();
-  if (ui->cbTxPower->isChecked ())
+  if (!txPower.isEmpty ())
+    {
+      ui->txPower->setText (txPower);
+    }
+  else if (ui->cbTxPower->isChecked ())
     {
       ui->txPower->setText (m_txPower);
     }

@@ -19,6 +19,7 @@ QDebug operator << (QDebug d, Transceiver::TransceiverState const& s)
     << "; SPLIT: " << (Transceiver::TransceiverState::Split::on == s.split_ ? "on" : Transceiver::TransceiverState::Split::off == s.split_ ? "off" : "unknown")
     << "; PTT: " << (s.ptt_ ? "on" : "off")
     << "; POWER: " << s.power_ << "mWatts"
+    << "; POWER SETTING: " << s.power_setting_ << "mWatts"
     << "; SWR: " << s.swr_
     << "; TUNE: " << s.tune_
     << ')';
@@ -40,6 +41,7 @@ std::ostream& operator << (std::ostream& os, Transceiver::TransceiverState const
     << "; SPLIT: " << (Transceiver::TransceiverState::Split::on == s.split_ ? "on" : Transceiver::TransceiverState::Split::off == s.split_ ? "off" : "unknown")
     << "; PTT: " << (s.ptt_ ? "on" : "off")
     << "; POWER: " << s.power_ << "mWatts"
+    << "; POWER SETTING: " << s.power_setting_ << "mWatts"
     << "; SWR: " << s.swr_
     << "; TUNE: " << s.tune_
     << ')';
@@ -58,6 +60,7 @@ bool operator != (Transceiver::TransceiverState const& lhs, Transceiver::Transce
     || lhs.split_ != rhs.split_
     || lhs.ptt_ != rhs.ptt_
     || lhs.power_ != rhs.power_
+    || lhs.power_setting_ != rhs.power_setting_
     || lhs.tune_ != rhs.tune_
     || lhs.swr_ != rhs.swr_;
 }

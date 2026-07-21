@@ -1232,6 +1232,23 @@ void HamlibTransceiver::do_poll ()
     // update PWR and SWR
     value_t strength;
     int rc;
+    unsigned int power_setting {0};
+    if (do_pwr2_) {
+      rc = rig_get_level (m_->rig_.data (), RIG_VFO_CURR, RIG_LEVEL_RFPOWER, &strength);
+      if (RIG_OK == rc) {
+        auto const frequency = state ().tx_frequency () ? state ().tx_frequency () : state ().frequency ();
+        rc = rig_power2mW (m_->rig_.data (), &power_setting, strength.f, frequency,
+                          m_->map_mode (state ().mode ()));
+        if (RIG_OK == rc) {
+          update_power_setting (power_setting);
+        } else {
+          CAT_TRACE ("rig_power2mW for RF power setting failed with rc:" << rc << " ignoring");
+          power_setting = 0;
+        }
+      } else {
+        CAT_TRACE ("rig_get_level RFPOWER setting failed with rc:" << rc << " ignoring");
+      }
+    }
     if (do_swr_) {
         rc = rig_get_level (m_->rig_.data (), RIG_VFO_CURR, RIG_LEVEL_SWR, &strength);
         if (RIG_OK == rc && ptt_on_) {
@@ -1257,21 +1274,8 @@ void HamlibTransceiver::do_poll ()
           CAT_TRACE ("rig_get_level RFPOWER_METER_WATTS failed with rc:" << rc << "ignoring");
           update_power (0);
       }
-    } else if (do_pwr2_) {
-      rc = rig_get_level (m_->rig_.data (), RIG_VFO_CURR, RIG_LEVEL_RFPOWER, &strength);
-      if (RIG_OK == rc) {
-          unsigned int mwpower;
-          rc = rig_power2mW(m_->rig_.data (),&mwpower,strength.f,f,m);
-          if (RIG_OK != rc) {
-            CAT_TRACE ("rig_power2mW failed with rc:" << rc << "ignoring");
-            mwpower=0;
-          }
-          update_power (mwpower);
-          // printf ("POWER %.3f %.1f\n",strength.f,mwpower / 1000.);
-      } else {
-          CAT_TRACE ("rig_get_level RFPOWER failed with rc:" << rc << "ignoring");
-          update_power (0);
-      }
+    } else if (power_setting) {
+      update_power (power_setting);
     } else  update_power (0);
   } else {
     update_power (0);
@@ -1284,6 +1288,7 @@ void HamlibTransceiver::do_ptt (bool on)
     CAT_TRACE ("PTT: " << on << " " << state () << " reversed=" << m_->reversed_);
   if (on)
     {
+       update_power_setting (0);
        if (RIG_PTT_NONE != m_->rig_->state.pttport.type.ptt)
         {
           ptt_on_ = true;
