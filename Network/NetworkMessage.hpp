@@ -269,10 +269,12 @@
  *      In order for a server  to provide a useful cooperative service
  *      to WSJT-X it  is possible for it to initiate  a QSO by sending
  *      this message to a client. WSJT-X filters this message and only
- *      acts upon it  if the message exactly describes  a prior decode
- *      and that decode  is a CQ or QRZ message.   The action taken is
- *      exactly equivalent to the user  double clicking the message in
- *      the "Band activity" window. The  intent of this message is for
+ *      acts upon it  if the message exactly describes  a prior decode.
+ *      Legacy unbound requests additionally apply the client's CQ/QRZ
+ *      policy. A live action-bound Reply for an accepted ExternalDecode
+ *      carries the selected row unchanged and enters the same native message
+ *      handling as a user double click in the "Band activity" window. The
+ *      intent of this message is for
  *      servers to be able to provide an advanced look up of potential
  *      QSO partners, for example determining if they have been worked
  *      before  or if  working them  may advance  some objective  like
@@ -552,13 +554,15 @@
  *                         Low Confidence         bool
  *                         Quick Call Requested   bool
  *
- *      A configured loopback UDP server may offer one selected FT8 or FT4
+ *      A configured loopback UDP server may offer one operator-selected
  *      decode for passive insertion into Band Activity and ALL.TXT. WSJT-X
  *      accepts it only when the separate external-decode option is enabled,
  *      the target Id and sender endpoint match exactly, the current dial
- *      already matches, and transmit state is inactive. It may switch between
- *      FT8 and FT4 and set the selected receive offset while preserving the
- *      dial, AutoSeq, and Tx offset. Quick Call Requested is a one-shot action
+ *      already matches, and transmit state is inactive. It may switch to the
+ *      selected mode and set the selected receive offset while preserving the
+ *      dial, AutoSeq, and Tx offset. Roster callability is intentionally left
+ *      to the configured peer; native WSJT-X message handling still decides
+ *      the resulting QSO behavior. Quick Call Requested is a one-shot action
  *      request that defaults false when absent. It is accepted only when the
  *      separate external Quick Call capability is enabled; the later Reply
  *      must repeat the exact Action Id and requested action.

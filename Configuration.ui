@@ -2339,7 +2339,7 @@ comments field.</string>
             <item>
              <widget class="QCheckBox" name="accept_external_decodes_check_box">
               <property name="toolTip">
-               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Allow the configured local UDP server to prepare one selected FT8 or FT4 CQ/QRZ in passive receive state and insert it into Band Activity and ALL.TXT. The peer, radio state, and dial frequency must match; this option by itself never enables transmission or other UDP requests.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Allow the configured local UDP server to prepare one operator-selected decode in passive receive state and insert it into Band Activity and ALL.TXT. The peer, radio state, and dial frequency must match; this option by itself never enables transmission or other UDP requests. WSJT-X's native message handling decides whether the selected row can initiate a QSO.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
               </property>
               <property name="text">
                <string>Accept trusted external decodes (local only)</string>
@@ -2349,7 +2349,7 @@ comments field.</string>
             <item>
              <widget class="QCheckBox" name="external_decode_quick_call_check_box">
               <property name="toolTip">
-               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Explicitly allow a one-shot trusted external CQ/QRZ Reply to use WSJT-X Quick Call. When Quick Call is enabled, the operator's roster click can turn on Enable Tx for the next normal sequence. This remains subject to WSJT-X sequencing, watchdogs, and transmit interlocks; it never starts Tune or bypasses normal PTT control. Accept trusted external decodes must also be enabled.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Explicitly allow a one-shot trusted Reply for the selected external decode to use WSJT-X Quick Call. The configured roster owns callability policy; WSJT-X then applies its native message handling, sequencing, watchdogs, and transmit interlocks. This never starts Tune or bypasses normal PTT control. Accept trusted external decodes must also be enabled.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
               </property>
               <property name="text">
                <string>Allow trusted external replies to use Quick Call</string>

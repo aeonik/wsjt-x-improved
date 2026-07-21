@@ -12895,8 +12895,6 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
   static QRegularExpression const action_id_re {
     R"(^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$)"};
   static QRegularExpression const control_character_re {R"([\x00-\x1f\x7f])"};
-  static QRegularExpression const plain_cq_re {
-    R"(^(?:CQ|QRZ) [A-Z0-9/]+(?: [A-R]{2}[0-9]{2}(?:[A-X]{2})?)?$)"};
   if (!action_id_re.match (action_id).hasMatch ())
     {
       reject ("invalid action id");
@@ -12933,15 +12931,9 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
       reject ("invalid external decode source");
       return;
     }
-  if (protocol_mode != "FT8" && protocol_mode != "FT4")
+  if (protocol_mode.isEmpty () || mode_marker.isEmpty ())
     {
-      reject ("only FT8 and FT4 external decodes are supported");
-      return;
-    }
-  if ((protocol_mode == "FT8" && mode_marker != "~")
-      || (protocol_mode == "FT4" && mode_marker != "+"))
-    {
-      reject ("mode marker does not match protocol mode");
+      reject ("external decode mode metadata is incomplete");
       return;
     }
   if (m_freqNominal != dial_frequency)
@@ -12966,40 +12958,21 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
     }
   auto const slot_time = QDateTime::fromMSecsSinceEpoch (
     static_cast<qint64> (slot_epoch_ms), Qt::UTC);
-  auto const age_ms = slot_time.msecsTo (now);
-  auto const maximum_age_ms = protocol_mode == "FT8" ? 30000 : 15000;
-  if (!slot_time.isValid () || age_ms < -2000 || age_ms > maximum_age_ms)
+  if (!slot_time.isValid ())
     {
-      reject ("decode slot is stale or in the future");
-      return;
-    }
-  if (low_confidence || snr < -50 || snr > 49 || !std::isfinite (delta_time)
-      || std::abs (delta_time) > 9.9
-      || delta_frequency < 200 || delta_frequency > 5000)
-    {
-      reject ("decode measurements are outside safe bounds");
+      reject ("invalid decode slot time");
       return;
     }
   auto const text = message.trimmed ();
-  if (text != message || text != text.toUpper () || text.size () > 37
-      || text.contains (control_character_re)
-      || !plain_cq_re.match (text).hasMatch ())
+  if (text.isEmpty () || text != message || text != text.toUpper ()
+      || text.size () > 37 || text.contains (control_character_re))
     {
-      reject ("only a plain CQ or QRZ decode can be inserted");
+      reject ("external decode text is not canonical WSJT-X text");
       return;
     }
 
   auto const canonical_line = decode_line (
     slot_time.time (), snr, delta_time, delta_frequency, mode_marker, text);
-  DecodedText decoded {canonical_line};
-  auto const external_call = decoded.CQersCall ();
-  if (!decoded.isStandardMessage () || !Radio::is_callsign (external_call)
-      || Radio::base_callsign (external_call) == m_baseCall)
-    {
-      reject ("external decode is not a valid standard CQ or QRZ");
-      return;
-    }
-
   QTextCursor existing_start {ui->decodedTextBrowser->document ()};
   existing_start.movePosition (QTextCursor::End);
   if (!ui->decodedTextBrowser->document ()
@@ -13016,8 +12989,6 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
     auto const completed_at = QDateTime::currentDateTimeUtc ();
     auto const completed_slot_time = QDateTime::fromMSecsSinceEpoch (
       static_cast<qint64> (slot_epoch_ms), Qt::UTC);
-    auto const completed_age_ms = completed_slot_time.msecsTo (completed_at);
-    auto const completed_maximum_age_ms = protocol_mode == "FT8" ? 30000 : 15000;
     if (generation != m_externalDecodeGeneration)
       {
         acknowledge (false, "Band Activity was cleared during preparation");
@@ -13030,8 +13001,7 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
         || m_mode != protocol_mode || m_freqNominal != dial_frequency
         || ui->RxFreqSpinBox->value () != static_cast<int> (delta_frequency)
         || !passive_receive_state ()
-        || !completed_slot_time.isValid () || completed_age_ms < -2000
-        || completed_age_ms > completed_maximum_age_ms)
+        || !completed_slot_time.isValid ())
       {
         acknowledge (false, "WSJT-X did not converge to a passive matching receive state");
         return;
@@ -13169,7 +13139,7 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
         }
       if (external_decode
           && (!has_live_external_record
-              || !trusted_unicast || modifiers != 0
+              || !trusted_unicast
               || (external_action_id.isEmpty ()
                   ? external_record.quick_call_requested
                   : external_record.action_id != external_action_id)
@@ -13184,9 +13154,7 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
               || m_auto || ui->autoButton->isChecked ()
               || m_transmitting || m_tune || m_tx_when_ready
               || m_rigState.ptt () || m_standardCallerQueue.hasActiveCaller ()
-              || SpecOp::NONE != m_specOp
-              || (!(m_mode == "FT8" && mode == "~")
-                  && !(m_mode == "FT4" && mode == "+"))))
+              || SpecOp::NONE != m_specOp))
         {
           m_externalDecodeLines.remove (matched_line);
           m_bDoubleClicked = false;
@@ -13205,9 +13173,11 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
           showNormal ();
           raise ();
         }
-      if ((text.contains (QRegularExpression {R"(^(CQ |CQDX |QRZ ))"}))
+      if (external_decode
+          || (text.contains (QRegularExpression {R"(^(CQ |CQDX |QRZ ))"}))
           || text.contains("73 ") || (ui->cbHoldTxFreq->isChecked ())) {
-        // a message we are willing to accept and auto reply to
+        // An authenticated external row has already passed the configured
+        // roster's callability policy. Native rows retain the stock heuristic.
         m_bDoubleClicked = true;
       }
       DecodedText message {message_line};

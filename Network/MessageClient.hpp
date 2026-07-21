@@ -97,8 +97,9 @@ public:
   // window clear action
   Q_SIGNAL void clear_decodes (quint8 window);
 
-  // this signal is emitted if the server sends us a reply, the only
-  // reply supported is reply to a prior CQ or QRZ message
+  // This signal is emitted if the server sends us a Reply. Legacy requests
+  // retain the prior CQ/QRZ policy; an action-bound external Reply carries the
+  // exact row already accepted through ExternalDecode.
   Q_SIGNAL void reply (QTime, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode
                        , QString const& message_text, bool low_confidence, quint8 modifiers
                        , bool trusted_unicast, QString const& external_action_id
