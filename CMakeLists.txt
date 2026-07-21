@@ -191,6 +191,7 @@ set (wsjt_qt_CXXSRCS
   models/IARURegions.cpp
   models/Bands.cpp
   models/Modes.cpp
+  models/StandardCallerQueueModel.cpp
   models/FrequencyList.cpp
   models/StationList.cpp
   widgets/FrequencyLineEdit.cpp
@@ -1153,6 +1154,7 @@ if (WSJT_GENERATE_DOCS)
   add_subdirectory (doc)
 endif (WSJT_GENERATE_DOCS)
 if (EXISTS ${CMAKE_SOURCE_DIR}/tests AND IS_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+  enable_testing ()
   add_subdirectory (tests)
 endif ()
 

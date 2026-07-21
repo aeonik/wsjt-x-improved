@@ -15,7 +15,8 @@ SOURCES += \
   widgets/LazyFillComboBox.cpp widgets/CheckableItemComboBox.cpp \
   widgets/QSYMessage.cpp \
   widgets/QSYMessageCreator.cpp \
-  widgets/qsymonitor.cpp
+  widgets/qsymonitor.cpp \
+  models/StandardCallerQueueModel.cpp
 
 HEADERS  += \
   widgets/mainwindow.h widgets/plotter.h \
@@ -33,7 +34,8 @@ HEADERS  += \
   widgets/LazyFillComboBox.hpp widgets/CheckableItemComboBox.hpp \
   widgets/QSYMessage.h \
   widgets/QSYMessageCreator.h \
-  widgets/qsymonitor.h
+  widgets/qsymonitor.h \
+  models/StandardCallerQueueModel.hpp
 
 FORMS    += \
   widgets/mainwindow.ui widgets/about.ui \
