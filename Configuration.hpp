@@ -232,6 +232,7 @@ public:
   bool broadcast_to_cloudlog() const;
   bool lowSidelobes() const;
   bool accept_udp_requests () const;
+  bool accept_external_decodes () const;
   bool udpWindowToFront () const;
   bool udpWindowRestore () const;
   Bands * bands ();
@@ -403,6 +404,7 @@ public:
   Q_SIGNAL void udp_server_port_changed (port_type server_port) const;
   Q_SIGNAL void udp_TTL_changed (int TTL) const;
   Q_SIGNAL void accept_udp_requests_changed (bool checked) const;
+  Q_SIGNAL void accept_external_decodes_changed (bool checked) const;
 
   // signal updates to decode highlighting
   Q_SIGNAL void decode_highlighting_changed (DecodeHighlightingModel const&) const;

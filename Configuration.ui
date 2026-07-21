@@ -2337,6 +2337,16 @@ comments field.</string>
              </widget>
             </item>
             <item>
+             <widget class="QCheckBox" name="accept_external_decodes_check_box">
+              <property name="toolTip">
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Allow the configured local UDP server to insert a selected FT8 or FT4 CQ/QRZ into Band Activity and ALL.TXT. The decode is accepted only when the dial frequency and mode already match, and it never enables transmission.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+              </property>
+              <property name="text">
+               <string>Accept trusted external decodes (local only)</string>
+              </property>
+             </widget>
+            </item>
+            <item>
              <widget class="QCheckBox" name="udpWindowToFront">
               <property name="toolTip">
                <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Indicate acceptance of an incoming UDP request. The effect of this option varies depending on the operating system and window manager, its intent is to notify the acceptance of an incoming UDP request even if this application is minimized or hidden.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
@@ -4664,6 +4674,7 @@ Right click for insert and delete options.</string>
   <tabstop>udp_interfaces_combo_box</tabstop>
   <tabstop>udp_TTL_spin_box</tabstop>
   <tabstop>accept_udp_requests_check_box</tabstop>
+  <tabstop>accept_external_decodes_check_box</tabstop>
   <tabstop>udpWindowToFront</tabstop>
   <tabstop>udpWindowRestore</tabstop>
   <tabstop>enable_n1mm_broadcast_check_box</tabstop>

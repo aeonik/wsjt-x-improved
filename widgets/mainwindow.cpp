@@ -291,6 +291,29 @@ namespace
   constexpr int default_rx_audio_buffer_frames {-1}; // lets Qt decide
   constexpr int default_tx_audio_buffer_frames {-1}; // lets Qt decide
 
+  QString decode_line (QTime const& time, qint32 snr, double delta_time
+                       , quint32 delta_frequency, QString const& mode
+                       , QString message_text)
+  {
+    auto const time_string = time.toString (
+      "~" == mode || "&" == mode || "+" == mode
+      ? "hhmmss" : "hhmm");
+    auto ap_pos = message_text.lastIndexOf (
+      QRegularExpression {R"((?:\?\s)?(?:a[0-9]|q[0-9][0-9]?)$)"});
+    if (ap_pos >= 0)
+      {
+        // Avoid matching an AP suffix that merely ends in the wanted call.
+        message_text = message_text.left (ap_pos).trimmed () + ' ';
+      }
+    return QString {"%1 %2 %3 %4 %5 %6"}
+      .arg (time_string)
+      .arg (snr, 3)
+      .arg (delta_time, 4, 'f', 1)
+      .arg (delta_frequency, 4)
+      .arg (mode, -2)
+      .arg (message_text);
+  }
+
   QString alert_sound_path (Configuration const& config,
                             QString const& file_name)
   {
@@ -664,6 +687,7 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
         }
     });
   connect (m_messageClient, &MessageClient::reply, this, &MainWindow::replyToCQ);
+  connect (m_messageClient, &MessageClient::external_decode, this, &MainWindow::externalDecode);
   connect (m_messageClient, &MessageClient::close, this, &MainWindow::close);
   connect (m_messageClient, &MessageClient::replay, this, &MainWindow::replayDecodes);
   connect (m_messageClient, &MessageClient::location, this, &MainWindow::locationChange);
@@ -6803,6 +6827,9 @@ void MainWindow::on_EraseButton_clicked ()
 
 void MainWindow::band_activity_cleared ()
 {
+  m_externalDecodeActions.clear ();
+  m_externalDecodeLines.clear ();
+  m_externalHistoryLines.clear ();
   m_messageClient->decodes_cleared ();
   QFile f(m_config.temp_dir ().absoluteFilePath ("decoded.txt"));
   if(f.exists()) f.remove();
@@ -7995,8 +8022,14 @@ void MainWindow::doubleClickOnCall(Qt::KeyboardModifiers modifiers)
   }
 }
 
-void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifiers modifiers)
+void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifiers modifiers
+                                 , bool allow_auto_enable)
 {
+  if (!allow_auto_enable && (m_auto || m_transmitting || m_tune || m_tx_when_ready))
+    {
+      m_bDoubleClicked = false;
+      return;
+    }
   // decode keyboard modifiers we are interested in
   auto shift = modifiers.testFlag (Qt::ShiftModifier);
   auto ctrl = modifiers.testFlag (Qt::ControlModifier);
@@ -8513,11 +8546,11 @@ void MainWindow::processMessage (DecodedText const& message, Qt::KeyboardModifie
   if (!m_nTx73 and !m_bTUmsg) {
     genStdMsgs (QString::number (ui->rptSpinBox->value ()));
   }
-  if(m_transmitting) m_restart=true;
+  if(m_transmitting && allow_auto_enable) m_restart=true;
   if (auto_seq && !m_bDoubleClicked && m_mode!="FT4") {
     return;
   }
-  if(m_config.quick_call() && m_bDoubleClicked) auto_tx_mode(true);
+  if(allow_auto_enable && m_config.quick_call() && m_bDoubleClicked) auto_tx_mode(true);
   m_bDoubleClicked=false;
 }
 
@@ -12808,10 +12841,158 @@ void MainWindow::on_cbTx6_toggled(bool)
   genCQMsg ();
 }
 
+void MainWindow::externalDecode (QString const& action_id, QString const& source
+                                 , Frequency dial_frequency, QString const& protocol_mode
+                                 , quint64 slot_epoch_ms, qint32 snr, double delta_time
+                                 , quint32 delta_frequency, QString const& mode_marker
+                                 , QString const& message, bool low_confidence)
+{
+  auto acknowledge = [this, &action_id, dial_frequency, &protocol_mode]
+    (bool accepted, QString const& reason, QString const& canonical_line = QString {}
+     , bool displayed = false, bool logged = false)
+    {
+      m_messageClient->external_decode_ack (
+        action_id, accepted, reason, dial_frequency, protocol_mode
+        , canonical_line, displayed, logged);
+    };
+  auto reject = [&acknowledge] (QString const& reason)
+    {
+      acknowledge (false, reason);
+    };
+
+  auto const now = QDateTime::currentDateTimeUtc ();
+  for (auto it = m_externalDecodeActions.begin (); it != m_externalDecodeActions.end ();)
+    {
+      if (it.value () < now) it = m_externalDecodeActions.erase (it);
+      else ++it;
+    }
+  for (auto it = m_externalDecodeLines.begin (); it != m_externalDecodeLines.end ();)
+    {
+      if (it.value ().expires < now) it = m_externalDecodeLines.erase (it);
+      else ++it;
+    }
+
+  static QRegularExpression const action_id_re {
+    R"(^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$)"};
+  static QRegularExpression const control_character_re {R"([\x00-\x1f\x7f])"};
+  if (!action_id_re.match (action_id).hasMatch ())
+    {
+      reject ("invalid action id");
+      return;
+    }
+  if (m_externalDecodeActions.contains (action_id))
+    {
+      reject ("duplicate action id");
+      return;
+    }
+  // Every syntactically valid action is one-shot, including rejected ones.
+  m_externalDecodeActions.insert (action_id, now.addSecs (300));
+
+  if (!m_config.accept_external_decodes ())
+    {
+      reject ("trusted external decodes are disabled");
+      return;
+    }
+  if (source.isEmpty () || source.size () > 128
+      || source.contains (control_character_re))
+    {
+      reject ("invalid external decode source");
+      return;
+    }
+  if (protocol_mode != "FT8" && protocol_mode != "FT4")
+    {
+      reject ("only FT8 and FT4 external decodes are supported");
+      return;
+    }
+  if ((protocol_mode == "FT8" && mode_marker != "~")
+      || (protocol_mode == "FT4" && mode_marker != "+"))
+    {
+      reject ("mode marker does not match protocol mode");
+      return;
+    }
+  if (m_mode != protocol_mode || m_freqNominal != dial_frequency)
+    {
+      reject ("current WSJT-X mode or dial frequency does not match");
+      return;
+    }
+  if (SpecOp::NONE != m_specOp)
+    {
+      reject ("external decodes are disabled in special operating modes");
+      return;
+    }
+  if (m_auto || ui->autoButton->isChecked () || m_transmitting
+      || m_tune || m_tx_when_ready || m_bFastMode || m_diskData
+      || m_rigState.ptt () || m_standardCallerQueue.hasActiveCaller ())
+    {
+      reject ("WSJT-X must be passive with TX disabled");
+      return;
+    }
+  if (slot_epoch_ms > static_cast<quint64> (std::numeric_limits<qint64>::max ()))
+    {
+      reject ("invalid decode slot time");
+      return;
+    }
+  auto const slot_time = QDateTime::fromMSecsSinceEpoch (
+    static_cast<qint64> (slot_epoch_ms), Qt::UTC);
+  auto const age_ms = slot_time.msecsTo (now);
+  auto const maximum_age_ms = protocol_mode == "FT8" ? 30000 : 15000;
+  if (!slot_time.isValid () || age_ms < -2000 || age_ms > maximum_age_ms)
+    {
+      reject ("decode slot is stale or in the future");
+      return;
+    }
+  if (low_confidence || snr < -50 || snr > 49 || !std::isfinite (delta_time)
+      || std::abs (delta_time) > 9.9
+      || delta_frequency < 200 || delta_frequency > 5000)
+    {
+      reject ("decode measurements are outside safe bounds");
+      return;
+    }
+  auto const text = message.trimmed ();
+  if (text != message || text != text.toUpper () || text.size () > 37
+      || text.contains (control_character_re)
+      || !(text.startsWith ("CQ ") || text.startsWith ("QRZ "))
+      || text.contains (QRegularExpression {R"(^CQ\s+[0-9]{3}\s)"}))
+    {
+      reject ("only a plain CQ or QRZ decode can be inserted");
+      return;
+    }
+
+  auto const canonical_line = decode_line (
+    slot_time.time (), snr, delta_time, delta_frequency, mode_marker, text);
+  DecodedText decoded {canonical_line};
+  auto const external_call = decoded.CQersCall ();
+  if (!decoded.isStandardMessage () || !Radio::is_callsign (external_call)
+      || Radio::base_callsign (external_call) == m_baseCall)
+    {
+      reject ("external decode is not a valid standard CQ or QRZ");
+      return;
+    }
+
+  QTextCursor start {ui->decodedTextBrowser->document ()};
+  start.movePosition (QTextCursor::End);
+  auto const already_displayed = !ui->decodedTextBrowser->document ()
+    ->find (canonical_line, start, QTextDocument::FindBackward).isNull ();
+  if (!already_displayed)
+    {
+      ui->decodedTextBrowser->displayDecodedText (
+        decoded, m_config.my_callsign (), protocol_mode, m_config.DXCC ()
+        , m_logBook, m_config.bands ()->find (dial_frequency), m_config.ppfx ());
+    }
+  auto const logged = already_displayed || write_all_impl (
+    "Rx", canonical_line, slot_time, dial_frequency, protocol_mode);
+  m_externalDecodeLines.insert (
+    canonical_line, ExternalDecodeRecord {now.addSecs (300), dial_frequency, protocol_mode});
+  m_externalHistoryLines.insert (canonical_line);
+  qInfo () << "accepted passive external decode" << action_id << source
+           << canonical_line << "low confidence:" << low_confidence;
+  acknowledge (true, QString {}, canonical_line, true, logged);
+}
+
 // Takes a decoded CQ line and sets it up for reply
 void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 delta_frequency
                             , QString const& mode, QString const& message_text
-                            , bool /*low_confidence*/, quint8 modifiers)
+                            , bool /*low_confidence*/, quint8 modifiers, bool trusted_unicast)
 {
   QString format_string {"%1 %2 %3 %4 %5 %6"};
   auto const& time_string = time.toString ("~" == mode || "&" == mode || "+" == mode
@@ -12832,22 +13013,52 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
     .arg (delta_frequency, 4)
     .arg (mode, -2)
     .arg (text);
+  auto matched_line = message_line;
   QTextCursor start {ui->decodedTextBrowser->document ()};
   start.movePosition (QTextCursor::End);
   auto cursor = ui->decodedTextBrowser->document ()->find (message_line, start, QTextDocument::FindBackward);
   if (cursor.isNull ())
     {
       // try again with with -0.0 delta time
-      cursor = ui->decodedTextBrowser->document ()->find (format_string
-                                                          .arg (time_string)
-                                                          .arg (snr, 3)
-                                                          .arg ('-' + QString::number (delta_time, 'f', 1), 4)
-                                                          .arg (delta_frequency, 4)
-                                                          .arg (mode, -2)
-                                                          .arg (text), start, QTextDocument::FindBackward);
+      matched_line = format_string
+        .arg (time_string)
+        .arg (snr, 3)
+        .arg ('-' + QString::number (delta_time, 'f', 1), 4)
+        .arg (delta_frequency, 4)
+        .arg (mode, -2)
+        .arg (text);
+      cursor = ui->decodedTextBrowser->document ()->find (
+        matched_line, start, QTextDocument::FindBackward);
     }
   if (!cursor.isNull ())
     {
+      auto const now = QDateTime::currentDateTimeUtc ();
+      for (auto it = m_externalDecodeLines.begin (); it != m_externalDecodeLines.end ();)
+        {
+          if (it.value ().expires < now) it = m_externalDecodeLines.erase (it);
+          else ++it;
+        }
+      auto const external_record = m_externalDecodeLines.value (matched_line);
+      auto const external_decode = external_record.expires.isValid ();
+      if (external_decode
+          && (!trusted_unicast || modifiers != 0
+              || !m_config.accept_external_decodes ()
+              || external_record.expires < now
+              || external_record.dial_frequency != m_freqNominal
+              || external_record.mode != m_mode
+              || m_auto || ui->autoButton->isChecked ()
+              || m_transmitting || m_tune || m_tx_when_ready
+              || m_rigState.ptt () || m_standardCallerQueue.hasActiveCaller ()
+              || SpecOp::NONE != m_specOp
+              || (!(m_mode == "FT8" && mode == "~")
+                  && !(m_mode == "FT4" && mode == "+"))))
+        {
+          m_externalDecodeLines.remove (matched_line);
+          m_bDoubleClicked = false;
+          qDebug () << "external decode Reply refused because WSJT-X is no longer in a passive matching state:" << matched_line;
+          return;
+        }
+      if (external_decode) m_externalDecodeLines.remove (matched_line);
       if (m_config.udpWindowToFront ())
         {
           show ();
@@ -12866,7 +13077,13 @@ void MainWindow::replyToCQ (QTime time, qint32 snr, float delta_time, quint32 de
       }
       DecodedText message {message_line};
       Qt::KeyboardModifiers kbmod {modifiers << 24};
-      processMessage (message, kbmod);
+      processMessage (message, kbmod, !external_decode);
+      if (external_decode)
+        {
+          // A selected external row may prepare fields and standard messages,
+          // but it must never inherit Quick Call or another auto-enable path.
+          m_bDoubleClicked = false;
+        }
       tx_watchdog (false);
       QApplication::alert (this);
     }
@@ -12918,6 +13135,7 @@ void MainWindow::replayDecodes ()
                                                               // appended info
       if (message.size() >= 4 && message.left (4) != "----")
         {
+          if (m_externalHistoryLines.contains (message.trimmed ())) continue;
           auto const& parts = message.split (' ', SkipEmptyParts);
           if (parts.size () >= 5 && parts[3].contains ('.')) {
             postWSPRDecode (false, parts);
@@ -14707,7 +14925,17 @@ void MainWindow::foxTest()
 
 void MainWindow::write_all(QString txRx, QString message)
 {
-  if (!(ui->actionDisable_writing_of_ALL_TXT->isChecked())) {
+  (void) write_all_impl (txRx, message);
+}
+
+bool MainWindow::write_all_impl (QString const& txRx, QString const& message
+                                 , QDateTime const& explicit_time
+                                 , Frequency explicit_frequency
+                                 , QString const& explicit_mode)
+{
+  if (ui->actionDisable_writing_of_ALL_TXT->isChecked ()) return false;
+  auto const explicit_context = explicit_time.isValid ();
+  auto const current_mode = explicit_mode.isEmpty () ? m_mode : explicit_mode;
   QString line;
   QString t;
   QString msg;
@@ -14715,7 +14943,7 @@ void MainWindow::write_all(QString txRx, QString message)
   QString file_name="ALL.TXT";
   QRegularExpression verified_call_regex {"[A-Z0-9/]+\\sverified\\s*"};
 
-  if(m_mode!="Echo") {
+  if(current_mode!="Echo") {
     if (message.size () > 5 && message[4]==' ') {
       msg=message.mid(4,-1);
     } else {
@@ -14726,10 +14954,10 @@ void MainWindow::write_all(QString txRx, QString message)
       mode_string="JT65  ";
     } else if (message.size () > 19 && message[19]=='@') {
       mode_string="JT9   ";
-    } else if(m_mode=="Q65") {
+    } else if(current_mode=="Q65") {
       mode_string=mode_label.text();
     } else {
-      mode_string=m_mode.leftJustified(6,' ');
+      mode_string=current_mode.leftJustified(6,' ');
     }
 
     if(mode_string=="FT8   " and txRx=="Tx" and m_config.superFox() and
@@ -14747,14 +14975,16 @@ void MainWindow::write_all(QString txRx, QString message)
     t = t.asprintf("%5d",ui->TxFreqSpinBox->value());
     if (txRx=="Tx") msg="   0  0.0" + t + " " + message;
     auto time = QDateTime::currentDateTimeUtc ();
-    if( (txRx=="Rx" || txRx=="Ck") && !m_bFastMode ) time=m_dateTimeSeqStart;
+    if (explicit_context) time = explicit_time;
+    else if( (txRx=="Rx" || txRx=="Ck") && !m_bFastMode ) time=m_dateTimeSeqStart;
 
   if (txRx=="Rx") {
-     t = t.asprintf("%10.3f ",m_freqNominalPeriod/1.e6);   // prevent writing of wrong frequencies
+     auto const frequency = explicit_context ? explicit_frequency : m_freqNominalPeriod;
+     t = t.asprintf("%10.3f ",frequency/1.e6);   // prevent writing of wrong frequencies
   } else {
      t = t.asprintf("%10.3f ",m_freqNominal/1.e6);
   }
-    if (m_diskData) {
+    if (m_diskData && !explicit_context) {
       if (m_fileDateTime.size()==11) {
         line=m_fileDateTime + "  " + t + txRx + " " + mode_string + msg;
       } else {
@@ -14766,7 +14996,7 @@ void MainWindow::write_all(QString txRx, QString message)
 
     if (ui->actionSplit_ALL_TXT_yearly->isChecked()) file_name=(time.toString("yyyy") + "-" + "ALL.TXT");
     if (ui->actionSplit_ALL_TXT_monthly->isChecked()) file_name=(time.toString("yyyy-MM") + "-" + "ALL.TXT");
-    if (m_mode=="WSPR") file_name="ALL_WSPR.TXT";
+    if (current_mode=="WSPR") file_name="ALL_WSPR.TXT";
   } else {
     file_name="all_echo.txt";
     line=message;
@@ -14783,13 +15013,14 @@ void MainWindow::write_all(QString txRx, QString message)
 #endif
       ;
     f.close();
+    return true;
   } else {
     auto const& message2 = tr ("Cannot open \"%1\" for append: %2")
         .arg (f.fileName ()).arg (f.errorString ());
     QTimer::singleShot (0, [=] {                   // don't block guiUpdate
       MessageBox::warning_message(this, tr ("Log File Error"), message2); });
+    return false;
   }
- }
 }
 
 void MainWindow::chkFT4()

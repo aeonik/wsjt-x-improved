@@ -66,7 +66,7 @@ public:
   void set_server (QString const& server_name, QStringList const& network_interface_names);
   Q_SLOT void host_info_results (QHostInfo);
   void start ();
-  void parse_message (QByteArray const&);
+  void parse_message (QByteArray const&, QHostAddress const&, port_type);
   void pending_datagrams ();
   void heartbeat ();
   void closedown ();
@@ -213,12 +213,14 @@ void MessageClient::impl::pending_datagrams ()
       if (0 <= readDatagram (datagram.data (), datagram.size (), &sender_address, &sender_port))
         {
           TRACE_UDP ("message received from:" << sender_address << "port:" << sender_port);
-          parse_message (datagram);
+          parse_message (datagram, sender_address, sender_port);
         }
     }
 }
 
-void MessageClient::impl::parse_message (QByteArray const& msg)
+void MessageClient::impl::parse_message (QByteArray const& msg
+                                         , QHostAddress const& sender_address
+                                         , port_type sender_port)
 {
   try
     {
@@ -228,6 +230,16 @@ void MessageClient::impl::parse_message (QByteArray const& msg)
       NetworkMessage::Reader in {msg};
       if (OK == check_status (in))
         {
+          if (NetworkMessage::ExternalDecode == in.type ()
+              && (in.id () != id_
+                  || !server_.isLoopback ()
+                  || sender_address != server_
+                  || sender_port != server_port_
+                  || !sender_address.isLoopback ()))
+            {
+              TRACE_UDP ("ignored ExternalDecode from untrusted peer or id");
+              return;
+            }
           if (schema_ < in.schema ()) // one time record of server's
                                       // negotiated schema
             {
@@ -267,9 +279,13 @@ void MessageClient::impl::parse_message (QByteArray const& msg)
                            << modifiers);
                 if (check_status (in) != Fail)
                   {
+                    auto const trusted_unicast = in.id () == id_
+                      && !server_.isNull () && !is_multicast_address (server_)
+                      && server_.isLoopback () && sender_address.isLoopback ()
+                      && sender_address == server_ && sender_port == server_port_;
                     Q_EMIT self_->reply (time, snr, delta_time, delta_frequency
                                          , QString::fromUtf8 (mode), QString::fromUtf8 (message)
-                                         , low_confidence, modifiers);
+                                         , low_confidence, modifiers, trusted_unicast);
                   }
               }
               break;
@@ -406,6 +422,42 @@ void MessageClient::impl::parse_message (QByteArray const& msg)
               }
             }
             break;
+
+            case NetworkMessage::ExternalDecode:
+              {
+                // External decode injection is intentionally narrower than
+                // the legacy request surface. It is local-only and is bound
+                // to both this exact WSJT-X id and the configured UDP peer.
+                QByteArray action_id;
+                QByteArray source;
+                Frequency dial_frequency;
+                QByteArray protocol_mode;
+                quint64 slot_epoch_ms;
+                qint32 snr;
+                double delta_time;
+                quint32 delta_frequency;
+                QByteArray mode_marker;
+                QByteArray message;
+                bool low_confidence {false};
+                in >> action_id >> source >> dial_frequency >> protocol_mode
+                   >> slot_epoch_ms >> snr >> delta_time >> delta_frequency
+                   >> mode_marker >> message >> low_confidence;
+                TRACE_UDP ("ExternalDecode action:" << action_id
+                           << "source:" << source << "dial:" << dial_frequency
+                           << "mode:" << protocol_mode << "slot ms:" << slot_epoch_ms
+                           << "snr:" << snr << "dt:" << delta_time
+                           << "df:" << delta_frequency << "marker:" << mode_marker
+                           << "message:" << message << "low confidence:" << low_confidence);
+                if (check_status (in) == OK)
+                  {
+                    Q_EMIT self_->external_decode (
+                      QString::fromUtf8 (action_id), QString::fromUtf8 (source)
+                      , dial_frequency, QString::fromUtf8 (protocol_mode), slot_epoch_ms
+                      , snr, delta_time, delta_frequency, QString::fromUtf8 (mode_marker)
+                      , QString::fromUtf8 (message), low_confidence);
+                  }
+              }
+              break;
 
             default:
               // Ignore
@@ -676,5 +728,20 @@ void MessageClient::logged_ADIF (QByteArray const& ADIF_record)
       out << ADIF;
       TRACE_UDP ("ADIF:" << ADIF);
       m_->send_message (out, message);
+    }
+}
+
+void MessageClient::external_decode_ack (QString const& action_id, bool accepted
+                                         , QString const& reason, Frequency dial_frequency
+                                         , QString const& protocol_mode, QString const& canonical_line
+                                         , bool displayed, bool logged)
+{
+  if (m_->server_port_ && !m_->server_.isNull ())
+    {
+      QByteArray message;
+      NetworkMessage::Builder out {&message, NetworkMessage::ExternalDecodeAck, m_->id_, m_->schema_};
+      out << action_id.toUtf8 () << accepted << reason.toUtf8 () << dial_frequency
+          << protocol_mode.toUtf8 () << canonical_line.toUtf8 () << displayed << logged;
+      m_->send_message (out, message, true, true);
     }
 }

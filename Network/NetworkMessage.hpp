@@ -529,6 +529,41 @@
  *      ffffffff will remove the sort-order value from the internal table.
  *      Callsigns without a sort order will be valued at zero for sorting purposes
  *      in the hound display.
+ *
+ * ExternalDecode In      17                     quint32
+ *                         Id (exact target)      utf8
+ *                         Action Id              utf8
+ *                         Source                 utf8
+ *                         Dial Frequency (Hz)    quint64
+ *                         Protocol Mode          utf8
+ *                         UTC Slot Epoch (ms)    quint64
+ *                         SNR                    qint32
+ *                         Delta Time (s)         double
+ *                         Delta Frequency (Hz)   quint32
+ *                         Mode Marker            utf8
+ *                         Message                utf8
+ *                         Low Confidence         bool
+ *
+ *      A configured loopback UDP server may offer one selected FT8 or FT4
+ *      decode for passive insertion into Band Activity and ALL.TXT. WSJT-X
+ *      accepts it only when the separate external-decode option is enabled,
+ *      the target Id and sender endpoint match exactly, current mode and dial
+ *      already match, and transmit state is inactive. This request never
+ *      enables transmission, reports the decode, or starts auto-sequencing.
+ *
+ * ExternalDecodeAck Out  18                     quint32
+ *                         Id (unique key)        utf8
+ *                         Action Id              utf8
+ *                         Accepted               bool
+ *                         Reason                 utf8
+ *                         Dial Frequency (Hz)    quint64
+ *                         Protocol Mode          utf8
+ *                         Canonical Line         utf8
+ *                         Displayed              bool
+ *                         Logged                 bool
+ *
+ *      Acknowledges one ExternalDecode. Canonical Line is the exact fixed-
+ *      column row registered in Band Activity and is empty on rejection.
  */
 
 #include <QDataStream>
@@ -561,6 +596,8 @@ namespace NetworkMessage
       SwitchConfiguration,
       Configure,
       AnnotationInfo,
+      ExternalDecode,
+      ExternalDecodeAck,
       maximum_message_type_     // ONLY add new message types
                                 // immediately before here
     };

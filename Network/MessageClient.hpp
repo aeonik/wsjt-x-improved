@@ -84,6 +84,10 @@ public:
   // ADIF_record argument should be valid ADIF excluding any <EOR> end
   // of record marker
   Q_SLOT void logged_ADIF (QByteArray const& ADIF_record);
+  Q_SLOT void external_decode_ack (QString const& action_id, bool accepted
+                                   , QString const& reason, Frequency dial_frequency
+                                   , QString const& protocol_mode, QString const& canonical_line
+                                   , bool displayed, bool logged);
 
   // this signal is emitted if the server has requested a decode
   // window clear action
@@ -92,7 +96,8 @@ public:
   // this signal is emitted if the server sends us a reply, the only
   // reply supported is reply to a prior CQ or QRZ message
   Q_SIGNAL void reply (QTime, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode
-                       , QString const& message_text, bool low_confidence, quint8 modifiers);
+                       , QString const& message_text, bool low_confidence, quint8 modifiers
+                       , bool trusted_unicast);
 
   // this signal is emitted if the server has requested this client to
   // close down gracefully
@@ -126,6 +131,15 @@ public:
 
   // this signal is emitted if the server has sent information about a callsign
   Q_SIGNAL void annotation_info (QString const& dx_call, bool sort_order_provided, quint32 sort_order);
+
+  // A trusted local UDP peer may offer one passive decode for display and
+  // ALL.TXT history. MainWindow validates all radio and operator state before
+  // accepting it; this signal alone never starts or sequences a QSO.
+  Q_SIGNAL void external_decode (QString const& action_id, QString const& source
+                                 , Frequency dial_frequency, QString const& protocol_mode
+                                 , quint64 slot_epoch_ms, qint32 snr, double delta_time
+                                 , quint32 delta_frequency, QString const& mode_marker
+                                 , QString const& message, bool low_confidence);
 
   // this signal is emitted when network errors occur or if a host
   // lookup fails

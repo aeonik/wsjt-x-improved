@@ -21,6 +21,7 @@
 #include <QHostAddress>
 #include <QPointer>
 #include <QSet>
+#include <QHash>
 #include <QVector>
 #include <QScrollBar>
 #include <QQueue>
@@ -881,6 +882,22 @@ private:
   QVector<double> m_phaseEqCoefficients;
   bool m_block_udp_status_updates;
   bool m_useDarkStyle;
+  struct ExternalDecodeRecord
+  {
+    ExternalDecodeRecord () = default;
+    ExternalDecodeRecord (QDateTime const& expires_, Frequency dial_frequency_
+                          , QString const& mode_)
+      : expires {expires_}
+      , dial_frequency {dial_frequency_}
+      , mode {mode_}
+    {}
+    QDateTime expires;
+    Frequency dial_frequency {0};
+    QString mode;
+  };
+  QHash<QString, QDateTime> m_externalDecodeActions;
+  QHash<QString, ExternalDecodeRecord> m_externalDecodeLines;
+  QSet<QString> m_externalHistoryLines;
 
   //---------------------------------------------------- private functions
   void readSettings();
@@ -905,8 +922,14 @@ private:
   void pskPost(DecodedText const& decodedtext);
   void displayDialFrequency ();
   void transmitDisplay (bool);
-  void processMessage(DecodedText const& message, Qt::KeyboardModifiers = Qt::NoModifier);
-  void replyToCQ (QTime, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode, QString const& message_text, bool low_confidence, quint8 modifiers);
+  void processMessage(DecodedText const& message, Qt::KeyboardModifiers = Qt::NoModifier
+                      , bool allow_auto_enable = true);
+  void replyToCQ (QTime, qint32 snr, float delta_time, quint32 delta_frequency, QString const& mode, QString const& message_text, bool low_confidence, quint8 modifiers, bool trusted_unicast);
+  void externalDecode (QString const& action_id, QString const& source
+                       , Frequency dial_frequency, QString const& protocol_mode
+                       , quint64 slot_epoch_ms, qint32 snr, double delta_time
+                       , quint32 delta_frequency, QString const& mode_marker
+                       , QString const& message, bool low_confidence);
   void locationChange(QString const& location);
   void replayDecodes ();
   void postDecode (bool is_new, QString const& message);
@@ -925,6 +948,10 @@ private:
   void abortQSO();
   void updateRate();
   void write_all(QString txRx, QString message);
+  bool write_all_impl (QString const& txRx, QString const& message
+                       , QDateTime const& explicit_time = QDateTime {}
+                       , Frequency explicit_frequency = 0
+                       , QString const& explicit_mode = QString {});
   bool isWorked(int itype, QString key, float fMHz=0, QString="");
 
   QString save_wave_file (QString const& name
