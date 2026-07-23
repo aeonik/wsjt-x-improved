@@ -662,6 +662,7 @@ private:
   bool    m_standardQueueWaitingForLog=false;
   bool    m_standardQueueActivating=false;
   bool    m_standardQueueStarted=false;
+  bool    m_standardQueueLateCollectionOpen=false;
   bool    m_standardQueueResponseThisPeriod=false;
   bool    m_standardQueueFailureCheckPending=false;
   qint32  m_standardQueueReportTransmissions=0;
@@ -1035,7 +1036,7 @@ private:
   void cease_auto_Tx_after_QSO ();
   bool standardCallerQueueAvailable () const;
   bool standardCallerQueueEnabled () const;
-  bool standardCallerQueueOwnsCurrentDecode () const;
+  bool standardCallerQueueOwnsCurrentDecode ();
   void standardCallerQueueTransmissionStarted ();
   bool standardCallerQueueAllowsManualMessage (DecodedText const&);
   void collectStandardCallerQueueCandidate (DecodedText const&);

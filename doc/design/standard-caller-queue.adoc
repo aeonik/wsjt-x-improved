@@ -20,7 +20,7 @@ queue path.
 
 == Decode-batch collection
 
-An actually transmitted normal CQ arms collection for its immediately
+An actually transmitted normal CQ arms initial collection for its immediately
 following receive period.  Eligible replies are accumulated and
 deduplicated while decoded lines are processed, without changing the
 current QSO state.  They are committed to the waiting model only at
@@ -36,6 +36,16 @@ within the batch refreshes the stored details while retaining decoder
 order.  The active caller and calls already completed in the current
 run are not re-enqueued.  Capacity overflow is reported to the
 operator instead of being silently discarded.
+
+Once a collected reply becomes the first active QSO, that QSO continues
+accepting valid initial calls addressed to this station in later receive
+periods.  Each later period uses the same decode-batch commit
+boundary.  Supplemental collection is orthogonal to the active QSO and
+logging states, so it can append or refresh waiting callers but cannot
+replace the active caller or advance the queue early.  The active partner
+and callers already completed or skipped in the run remain ineligible.
+Supplemental intake closes when the first QSO completes, fails, or is
+aborted; later queued QSOs do not reopen it, keeping the run finite.
 
 == Normal QSO activation
 
@@ -63,8 +73,10 @@ the next waiting caller without logging the incomplete QSO.
 
 Before any reply is collected, an unanswered CQ repeats through the
 ordinary Enable Tx and Tx-watchdog behavior.  Collecting one or more
-eligible replies stops CQ transmission and bounds the run by those
-replies and the ten-entry capacity.  Completion, failure, or removal
+eligible replies stops CQ transmission and bounds the run by the initial
+batch plus callers heard while the first QSO is active, subject to the
+ten-entry capacity.  Intake closes with that first QSO.  Completion,
+failure, or removal
 consumes an active caller exactly once.  When no waiting caller remains,
 transmission is disabled and the state returns to idle; no transition
 automatically resumes CQ.  Mode, Special Operating Activity, band, or

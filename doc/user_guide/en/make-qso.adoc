@@ -96,6 +96,15 @@ status-bar message reports the overflow.  Repeated decodes from one
 caller in that batch update the caller's details without creating
 another entry.
 
+While the first queued QSO is active, valid initial calls from other stations
+addressed to your callsign in later receive periods are also appended to
+the same waiting queue.  They are added only after each complete decode
+batch.  Messages from the active partner, non-initial QSO messages, and
+callers already completed in the current run are not added again.  This
+does not make the run endless: late-caller collection closes when the first
+QSO finishes, and later queued QSOs do not reopen it.  _WSJT-X_ does not
+resume CQ automatically.
+
 If a receive period contains no valid reply, CQ transmission repeats
 normally while *Enable Tx* remains active, subject to the existing Tx
 watchdog.  Once one or more replies are collected, repeated CQ

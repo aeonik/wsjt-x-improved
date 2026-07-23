@@ -14,7 +14,7 @@ bool isEligibleStandardCallerReply (StandardCallerReplyEligibility const& eligib
 {
   return eligibility.ordinary_ft8
     && eligibility.queue_enabled
-    && eligibility.preceding_local_cq
+    && eligibility.active_local_cq_run
     && eligibility.valid_standard_message
     && eligibility.addressed_to_us
     && eligibility.initial_cq_response;
@@ -224,6 +224,11 @@ bool StandardCallerQueueModel::isPaused () const
   return m_paused;
 }
 
+bool StandardCallerQueueModel::isCollectingReplies () const
+{
+  return m_collecting_replies;
+}
+
 void StandardCallerQueueModel::setPaused (bool paused)
 {
   if (m_paused != paused)
@@ -241,16 +246,20 @@ void StandardCallerQueueModel::startNewRun ()
 
 bool StandardCallerQueueModel::beginReplyCollection ()
 {
-  if (m_has_active
-      || State::QsoActive == m_workflow_state
-      || State::AwaitingLoggingCompletion == m_workflow_state)
+  if (m_collecting_replies)
     {
       return false;
     }
 
   m_pending.clear ();
   m_pending_indexes.clear ();
-  setWorkflowState (State::CollectingReplies);
+  m_collecting_replies = true;
+  // Supplemental decode batches are orthogonal to the active QSO/logging
+  // state. Only the first post-CQ batch owns the visible collection state.
+  if (!m_has_active)
+    {
+      setWorkflowState (State::CollectingReplies);
+    }
   return true;
 }
 
@@ -258,7 +267,7 @@ auto StandardCallerQueueModel::collectCandidate (
     QueuedCaller const& candidate,
     StandardCallerReplyEligibility const& eligibility) -> CandidateDisposition
 {
-  if (State::CollectingReplies != m_workflow_state
+  if (!m_collecting_replies
       || !isEligibleStandardCallerReply (eligibility))
     {
       return CandidateDisposition::Ineligible;
@@ -298,10 +307,11 @@ auto StandardCallerQueueModel::commitReplyBatch (
   -> BatchResult
 {
   BatchResult result;
-  if (State::CollectingReplies != m_workflow_state)
+  if (!m_collecting_replies)
     {
       return result;
     }
+  auto const prior_workflow_state = m_workflow_state;
 
   if (ReplyOrdering::DecoderOrder != ordering)
     {
@@ -358,6 +368,7 @@ auto StandardCallerQueueModel::commitReplyBatch (
 
   m_pending.clear ();
   m_pending_indexes.clear ();
+  m_collecting_replies = false;
 
   if (old_waiting_count != m_waiting.size ())
     {
@@ -374,7 +385,10 @@ auto StandardCallerQueueModel::commitReplyBatch (
     }
   else if (m_has_active)
     {
-      setWorkflowState (State::QsoActive);
+      if (State::AwaitingLoggingCompletion != prior_workflow_state)
+        {
+          setWorkflowState (State::QsoActive);
+        }
     }
   else if (!m_waiting.isEmpty ())
     {
@@ -391,11 +405,16 @@ auto StandardCallerQueueModel::commitReplyBatch (
 
 void StandardCallerQueueModel::discardReplyBatch ()
 {
+  auto const prior_workflow_state = m_workflow_state;
   m_pending.clear ();
   m_pending_indexes.clear ();
+  m_collecting_replies = false;
   if (m_has_active)
     {
-      setWorkflowState (State::QsoActive);
+      if (State::AwaitingLoggingCompletion != prior_workflow_state)
+        {
+          setWorkflowState (State::QsoActive);
+        }
     }
   else if (!m_waiting.isEmpty ())
     {
@@ -502,6 +521,9 @@ auto StandardCallerQueueModel::removeCallerAtRow (int row) -> RemovalResult
       m_active = {};
       m_has_active = false;
       endRemoveRows ();
+      m_pending.clear ();
+      m_pending_indexes.clear ();
+      m_collecting_replies = false;
       setWorkflowState (m_waiting.isEmpty ()
                         ? State::Idle : State::WaitingForSelection);
       setPaused (true);
@@ -519,7 +541,7 @@ auto StandardCallerQueueModel::removeCallerAtRow (int row) -> RemovalResult
   endRemoveRows ();
   Q_EMIT waitingCountChanged (m_waiting.size ());
   if (!m_has_active && m_waiting.isEmpty ()
-      && State::CollectingReplies != m_workflow_state)
+      && !m_collecting_replies)
     {
       setWorkflowState (State::Idle);
     }
@@ -544,6 +566,7 @@ void StandardCallerQueueModel::clearWaiting ()
 {
   m_pending.clear ();
   m_pending_indexes.clear ();
+  m_collecting_replies = false;
   if (!m_waiting.isEmpty ())
     {
       auto const first = displayRowOffset ();
@@ -572,6 +595,7 @@ void StandardCallerQueueModel::clearAll ()
     }
   m_pending.clear ();
   m_pending_indexes.clear ();
+  m_collecting_replies = false;
   m_closed_keys.clear ();
   setWorkflowState (State::Idle);
   if (had_active)

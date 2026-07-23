@@ -3719,8 +3719,7 @@ void MainWindow::statusChanged()
   m_specOp=m_config.special_op_id();  // update m_specOp
   if (!standardCallerQueueAvailable ()
       && (!m_standardCallerQueue.isEmpty ()
-          || StandardCallerQueueModel::State::CollectingReplies
-               == m_standardCallerQueue.workflowState ()))
+          || m_standardCallerQueue.isCollectingReplies ()))
     {
       clearStandardCallerQueue (tr ("Caller queue cleared because ordinary FT8 mode ended."));
     }
@@ -9651,20 +9650,37 @@ bool MainWindow::standardCallerQueueAllowsManualMessage (
   return false;
 }
 
-bool MainWindow::standardCallerQueueOwnsCurrentDecode () const
+bool MainWindow::standardCallerQueueOwnsCurrentDecode ()
 {
   if (!standardCallerQueueEnabled () || m_diskData
-      || StandardCallerQueueModel::State::CollectingReplies
-           != m_standardCallerQueue.workflowState ()
-      || !m_standardQueueCqPeriod.isValid ()
+      || m_standardCallerQueue.isPaused ()
       || m_standardQueueDialFrequency != m_freqNominal)
     {
       return false;
     }
 
-  auto const expected_receive_period =
-      m_standardQueueCqPeriod.addMSecs (qRound64 (1000. * m_TRperiod));
-  return qAbs (expected_receive_period.msecsTo (m_dateTimeSeqStart)) < 1000;
+  if (m_standardQueueCqPeriod.isValid ())
+    {
+      auto const expected_receive_period =
+          m_standardQueueCqPeriod.addMSecs (qRound64 (1000. * m_TRperiod));
+      return m_standardCallerQueue.isCollectingReplies ()
+        && qAbs (expected_receive_period.msecsTo (m_dateTimeSeqStart)) < 1000;
+    }
+
+  // Once a CQ reply has become the active queued QSO, keep the finite run
+  // open for late initial calls in later receive periods. Collection remains
+  // batch-based and cannot replace or advance the active QSO.
+  if (!m_standardQueueStarted || !m_standardQueueLateCollectionOpen
+      || !m_standardCallerQueue.hasActiveCaller ())
+    {
+      return false;
+    }
+  if (!m_standardCallerQueue.isCollectingReplies ()
+      && !m_standardCallerQueue.beginReplyCollection ())
+    {
+      return false;
+    }
+  return true;
 }
 
 void MainWindow::standardCallerQueueTransmissionStarted ()
@@ -9712,6 +9728,7 @@ void MainWindow::standardCallerQueueTransmissionStarted ()
   m_standardQueueAdvancePending = false;
   m_standardQueueWaitingForLog = false;
   m_standardQueueStarted = false;
+  m_standardQueueLateCollectionOpen = true;
   m_standardQueueResponseThisPeriod = false;
   m_standardQueueFailureCheckPending = false;
   m_standardQueueReportTransmissions = 0;
@@ -9753,7 +9770,7 @@ void MainWindow::collectStandardCallerQueueCandidate (DecodedText const& message
   StandardCallerReplyEligibility eligibility;
   eligibility.ordinary_ft8 = standardCallerQueueAvailable ();
   eligibility.queue_enabled = standardCallerQueueEnabled ();
-  eligibility.preceding_local_cq = standardCallerQueueOwnsCurrentDecode ();
+  eligibility.active_local_cq_run = standardCallerQueueOwnsCurrentDecode ();
   eligibility.valid_standard_message = message.isStandardMessage ();
   eligibility.addressed_to_us = addressed_call == configured_call;
   eligibility.initial_cq_response = !is_dual_reply
@@ -9847,6 +9864,7 @@ void MainWindow::observeStandardCallerQueueDecode (DecodedText const& message)
 
 void MainWindow::finalizeStandardCallerQueueDecodeBatch ()
 {
+  bool skip_unresponsive {false};
   if (standardCallerQueueEnabled () && !m_standardCallerQueue.isPaused ()
       && m_standardQueueFailureCheckPending
       && m_standardCallerQueue.hasActiveCaller ())
@@ -9857,7 +9875,7 @@ void MainWindow::finalizeStandardCallerQueueDecodeBatch ()
         }
       else
         {
-          skipUnresponsiveStandardQueuedCaller ();
+          skip_unresponsive = true;
         }
     }
   else if (!standardCallerQueueEnabled () || m_standardCallerQueue.isPaused ())
@@ -9869,7 +9887,14 @@ void MainWindow::finalizeStandardCallerQueueDecodeBatch ()
     }
   m_standardQueueResponseThisPeriod = false;
 
-  if (!standardCallerQueueOwnsCurrentDecode ()) return;
+  if (!standardCallerQueueOwnsCurrentDecode ())
+    {
+      if (skip_unresponsive) skipUnresponsiveStandardQueuedCaller ();
+      return;
+    }
+
+  auto const supplemental_batch = !m_standardQueueCqPeriod.isValid ()
+      && m_standardQueueStarted && m_standardCallerQueue.hasActiveCaller ();
 
   // A manual double-click may start an ordinary QSO while the decoder is
   // still producing later candidates.  Commit the entire batch, but never
@@ -9897,12 +9922,25 @@ void MainWindow::finalizeStandardCallerQueueDecodeBatch ()
   auto const result =
       m_standardCallerQueue.commitReplyBatch (
           automatic_initial_selection, auto_seq, reply_ordering);
-  m_standardQueueCqPeriod = QDateTime {};
+  if (!supplemental_batch) m_standardQueueCqPeriod = QDateTime {};
 
   if (result.overflow)
     {
       showStatusMessage (
           tr ("Caller queue full; additional CQ replies were not queued."));
+    }
+
+  if (supplemental_batch)
+    {
+      if (result.added && !result.overflow)
+        {
+          showStatusMessage (
+              tr ("Added %1 late caller(s) to the active CQ queue.")
+                .arg (result.added));
+        }
+      if (skip_unresponsive) skipUnresponsiveStandardQueuedCaller ();
+      updateStandardCallerQueueUi ();
+      return;
     }
 
   if (normal_qso_started)
@@ -9925,6 +9963,7 @@ void MainWindow::finalizeStandardCallerQueueDecodeBatch ()
               tr ("Caller queue retained while a manually selected QSO is active."));
         }
       updateStandardCallerQueueUi ();
+      if (skip_unresponsive) skipUnresponsiveStandardQueuedCaller ();
       return;
     }
 
@@ -9961,6 +10000,7 @@ void MainWindow::finalizeStandardCallerQueueDecodeBatch ()
           tr ("No callers were queued; CQ will continue until stopped or timed out."));
     }
   updateStandardCallerQueueUi ();
+  if (skip_unresponsive) skipUnresponsiveStandardQueuedCaller ();
 }
 
 void MainWindow::activateStandardCallerQueueRow (int row, bool automatic)
@@ -10007,6 +10047,7 @@ void MainWindow::activateStandardCallerQueueRow (int row, bool automatic)
       if (!active_call.isEmpty ())
         {
           m_standardCallerQueue.removeCallsign (active_call);
+          m_standardQueueLateCollectionOpen = false;
         }
       m_standardCallerQueue.setPaused (was_paused);
       m_standardQueueAdvancePending = false;
@@ -10061,6 +10102,7 @@ void MainWindow::activateStandardQueuedCaller (bool automatic)
       m_standardCallerQueue.removeCallsign (caller_callsign);
       m_standardCallerQueue.setPaused (true);
       m_standardQueueStarted = false;
+      m_standardQueueLateCollectionOpen = false;
       m_standardQueueActivating = false;
       showStatusMessage (
           tr ("Queued caller %1 could not be activated; caller queue paused.")
@@ -10112,6 +10154,7 @@ void MainWindow::removeStandardCallerQueueRow (int row)
   if (StandardCallerQueueModel::RemovalResult::ActiveCallerRemoved == removed)
     {
       m_standardCallerQueue.setPaused (true);
+      m_standardQueueLateCollectionOpen = false;
       m_standardQueueAdvancePending = false;
       m_standardQueueWaitingForLog = false;
       m_standardQueueFailureCheckPending = false;
@@ -10221,6 +10264,9 @@ void MainWindow::maybeAdvanceStandardCallerQueue ()
     }
 
   m_standardQueueAdvancePending = false;
+  // Late callers are accepted only while the first QSO selected from the CQ
+  // is active. Freeze the waiting set before advancing so the run stays finite.
+  m_standardQueueLateCollectionOpen = false;
   m_standardCallerQueue.completeActiveCaller (false);
   m_standardQueueReportTransmissions = 0;
   m_standardQueueFailureCheckPending = false;
@@ -10263,6 +10309,7 @@ void MainWindow::skipUnresponsiveStandardQueuedCaller ()
   auto const callsign = active->callsign;
   if (m_auto) auto_tx_mode (false);
   abortQSO ();
+  m_standardQueueLateCollectionOpen = false;
   m_standardCallerQueue.skipActiveCaller (false);
   m_standardQueueFailureCheckPending = false;
   m_standardQueueReportTransmissions = 0;
@@ -10287,9 +10334,10 @@ void MainWindow::skipUnresponsiveStandardQueuedCaller ()
 void MainWindow::pauseStandardCallerQueueForStop ()
 {
   if (!m_standardCallerQueue.isEmpty ()
-      || StandardCallerQueueModel::State::CollectingReplies
-           == m_standardCallerQueue.workflowState ())
+      || m_standardCallerQueue.isCollectingReplies ())
     {
+      if (m_standardCallerQueue.isCollectingReplies ())
+        m_standardCallerQueue.discardReplyBatch ();
       m_standardCallerQueue.setPaused (true);
       m_standardQueueFailureCheckPending = false;
       m_standardQueueReportTransmissions = 0;
@@ -10302,8 +10350,7 @@ void MainWindow::pauseStandardCallerQueueForStop ()
 void MainWindow::clearStandardCallerQueue (QString const& reason)
 {
   auto const had_queue = !m_standardCallerQueue.isEmpty ()
-      || StandardCallerQueueModel::State::CollectingReplies
-           == m_standardCallerQueue.workflowState ()
+      || m_standardCallerQueue.isCollectingReplies ()
       || m_standardQueueCqPeriod.isValid ();
   if (!had_queue) return;
 
@@ -10315,6 +10362,7 @@ void MainWindow::clearStandardCallerQueue (QString const& reason)
   m_standardQueueAdvancePending = false;
   m_standardQueueWaitingForLog = false;
   m_standardQueueStarted = false;
+  m_standardQueueLateCollectionOpen = false;
   m_standardQueueResponseThisPeriod = false;
   m_standardQueueFailureCheckPending = false;
   m_standardQueueReportTransmissions = 0;
@@ -10338,14 +10386,17 @@ void MainWindow::updateStandardCallerQueueUi ()
     state_text = tr ("Queue replies disabled (%1 waiting).").arg (waiting);
   else if (m_standardCallerQueue.isPaused ())
     state_text = tr ("Caller queue paused (%1 waiting).").arg (waiting);
-  else if (StandardCallerQueueModel::State::CollectingReplies
-           == m_standardCallerQueue.workflowState ())
+  else if (m_standardCallerQueue.isCollectingReplies ()
+           && !m_standardCallerQueue.hasActiveCaller ())
     state_text = tr ("Collecting replies to the last transmitted CQ...");
   else if (StandardCallerQueueModel::State::AwaitingLoggingCompletion
            == m_standardCallerQueue.workflowState ())
     state_text = tr ("QSO complete; waiting for the logging workflow.");
   else if (auto const active = m_standardCallerQueue.activeCaller ())
-    state_text = tr ("Active: %1 (%2 waiting)").arg (active->callsign).arg (waiting);
+    state_text = m_standardQueueLateCollectionOpen
+      ? tr ("Active: %1 (%2 waiting; accepting late callers)")
+          .arg (active->callsign).arg (waiting)
+      : tr ("Active: %1 (%2 waiting)").arg (active->callsign).arg (waiting);
   else if (waiting)
     state_text = tr ("Waiting for selection (%1 callers).").arg (waiting);
   else
@@ -10360,8 +10411,7 @@ void MainWindow::updateStandardCallerQueueUi ()
   ui->abortCallerQueueButton->setEnabled (
       m_standardCallerQueue.hasActiveCaller ());
   ui->clearCallerQueueButton->setEnabled (waiting
-      || StandardCallerQueueModel::State::CollectingReplies
-           == m_standardCallerQueue.workflowState ());
+      || m_standardCallerQueue.isCollectingReplies ());
 }
 
 void MainWindow::on_cbQueueReplies_toggled (bool enabled)
@@ -10376,8 +10426,7 @@ void MainWindow::on_cbQueueReplies_toggled (bool enabled)
     }
   else
     {
-      if (StandardCallerQueueModel::State::CollectingReplies
-          == m_standardCallerQueue.workflowState ())
+      if (m_standardCallerQueue.isCollectingReplies ())
         m_standardCallerQueue.discardReplyBatch ();
       if (m_standardCallerQueue.hasActiveCaller ())
         {
@@ -10393,6 +10442,7 @@ void MainWindow::on_cbQueueReplies_toggled (bool enabled)
       m_standardQueueAdvancePending = false;
       m_standardQueueWaitingForLog = false;
       m_standardQueueStarted = false;
+      m_standardQueueLateCollectionOpen = false;
       m_standardQueueFailureCheckPending = false;
       m_standardQueueReportTransmissions = 0;
       m_standardQueueResponseThisPeriod = false;
@@ -10406,6 +10456,8 @@ void MainWindow::on_pauseCallerQueueButton_toggled (bool paused)
   m_standardCallerQueue.setPaused (paused);
   if (paused)
     {
+      if (m_standardCallerQueue.isCollectingReplies ())
+        m_standardCallerQueue.discardReplyBatch ();
       if (!m_standardCallerQueue.hasActiveCaller () && m_auto)
         {
           // Stop an unanswered CQ run even in the short idle gap between its
@@ -10432,8 +10484,7 @@ void MainWindow::on_pauseCallerQueueButton_toggled (bool paused)
 
 void MainWindow::on_clearCallerQueueButton_clicked ()
 {
-  if (StandardCallerQueueModel::State::CollectingReplies
-      == m_standardCallerQueue.workflowState ())
+  if (m_standardCallerQueue.isCollectingReplies ())
     {
       m_standardCallerQueue.discardReplyBatch ();
       m_standardQueueCqPeriod = QDateTime {};

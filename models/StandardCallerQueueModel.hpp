@@ -16,7 +16,7 @@ struct StandardCallerReplyEligibility
 {
   bool ordinary_ft8 {false};
   bool queue_enabled {false};
-  bool preceding_local_cq {false};
+  bool active_local_cq_run {false};
   bool valid_standard_message {false};
   bool addressed_to_us {false};
   bool initial_cq_response {false};
@@ -142,6 +142,7 @@ public:
   State state () const;
   State workflowState () const;
   bool isPaused () const;
+  bool isCollectingReplies () const;
   void setPaused (bool paused);
 
   // A run is finite. Starting another one forgets completed/skipped keys and
@@ -209,6 +210,7 @@ private:
 
   State m_workflow_state {State::Idle};
   bool m_paused {false};
+  bool m_collecting_replies {false};
 };
 
 Q_DECLARE_METATYPE (QueuedCaller)
