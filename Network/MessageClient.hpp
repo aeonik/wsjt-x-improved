@@ -38,6 +38,7 @@ public:
                  QString const& server_name, port_type server_port,
                  QStringList const& network_interface_names,
                  int TTL, QObject * parent = nullptr);
+  ~MessageClient () override;
 
   // query server details
   QHostAddress server_address () const;
@@ -103,6 +104,12 @@ public:
                                   , Frequency dial_frequency
                                   , QString const& protocol_mode, quint32 applied_rx_df
                                   , quint32 applied_tx_df);
+  Q_SLOT void external_qso_continuation_ack (
+    QString const& action_id, bool accepted, QString const& reason
+    , Frequency dial_frequency, QString const& protocol_mode
+    , QString const& canonical_line, bool displayed, bool logged
+    , bool sequence_advanced, bool tx_enabled, bool auto_sequence_enabled
+    , QString const& active_dx_call);
 
   // this signal is emitted if the server has requested a decode
   // window clear action
@@ -166,6 +173,15 @@ public:
                                   , Frequency dial_frequency
                                   , QString const& protocol_mode
                                   , quint32 requested_tx_df);
+
+  // A trusted local peer may offer a fresh decode only to the QSO that
+  // WSJT-X already has active with Enable Tx and Auto Seq operator-enabled.
+  Q_SIGNAL void external_qso_continuation (
+    QString const& action_id, QString const& source
+    , Frequency dial_frequency, QString const& protocol_mode
+    , quint64 slot_epoch_ms, qint32 snr, double delta_time
+    , quint32 delta_frequency, QString const& mode_marker
+    , QString const& message, bool low_confidence);
 
   // this signal is emitted when network errors occur or if a host
   // lookup fails

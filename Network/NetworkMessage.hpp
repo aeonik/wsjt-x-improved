@@ -640,6 +640,48 @@
  *      station preparation already changed CAT state, a rejected result is
  *      deferred until rollback converges or times out, and the state fields
  *      describe the final observed state.
+ *
+ * ExternalQsoContinuation In 22                 quint32
+ *                         Id (exact target)      utf8
+ *                         Action Id              utf8
+ *                         Source                 utf8
+ *                         Dial Frequency (Hz)    quint64
+ *                         Protocol Mode          utf8
+ *                         UTC Slot Epoch (ms)    quint64
+ *                         SNR                    qint32
+ *                         Delta Time (s)         double
+ *                         Delta Frequency (Hz)   quint32
+ *                         Mode Marker            utf8
+ *                         Message                utf8
+ *                         Low Confidence         bool
+ *
+ *      Offers a fresh FT8 or FT4 directed reply only to the QSO already
+ *      active in the exact WSJT-X instance. The request is accepted only from
+ *      the configured loopback peer while the separate continuation option,
+ *      Enable Tx, and Auto Seq are already operator-enabled. Dial, mode,
+ *      station call, current DX call, receive interval, and native sequence
+ *      state must all match. This request cannot enable Tx, select a QSO
+ *      partner, change station state, or bypass native Auto Seq.
+ *
+ * ExternalQsoContinuationAck Out 23             quint32
+ *                         Id (unique key)        utf8
+ *                         Action Id              utf8
+ *                         Accepted               bool
+ *                         Reason                 utf8
+ *                         Dial Frequency (Hz)    quint64
+ *                         Protocol Mode          utf8
+ *                         Canonical Line         utf8
+ *                         Displayed              bool
+ *                         Logged                 bool
+ *                         Sequence Advanced      bool
+ *                         Tx Was Enabled         bool
+ *                         Auto Seq Was Enabled   bool
+ *                         Active DX Call         utf8
+ *
+ *      Reports whether WSJT-X displayed the decode and its native Auto Seq
+ *      advanced the same active QSO. The final three fields are proof of the
+ *      operator authority and partner observed before processing; a sender
+ *      must treat any mismatch or missing acknowledgement as failure.
  */
 
 #include <QDataStream>
@@ -677,6 +719,8 @@ namespace NetworkMessage
       ExternalTxPlan,
       ExternalTxPlanAck,
       ExternalReplyAck,
+      ExternalQsoContinuation,
+      ExternalQsoContinuationAck,
       maximum_message_type_     // ONLY add new message types
                                 // immediately before here
     };

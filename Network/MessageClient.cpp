@@ -237,7 +237,8 @@ void MessageClient::impl::parse_message (QByteArray const& msg
             && server_.isLoopback () && sender_address.isLoopback ()
             && sender_address == server_ && sender_port == server_port_;
           if ((NetworkMessage::ExternalDecode == in.type ()
-               || NetworkMessage::ExternalTxPlan == in.type ())
+               || NetworkMessage::ExternalTxPlan == in.type ()
+               || NetworkMessage::ExternalQsoContinuation == in.type ())
               && (in.id () != id_
                   || !server_.isLoopback ()
                   || sender_address != server_
@@ -257,6 +258,7 @@ void MessageClient::impl::parse_message (QByteArray const& msg
             && trusted_local_peer
             && (NetworkMessage::ExternalDecode == in.type ()
                 || NetworkMessage::ExternalTxPlan == in.type ()
+                || NetworkMessage::ExternalQsoContinuation == in.type ()
                 || NetworkMessage::Reply == in.type ());
           if (!enabled_ && !narrow_external_request)
             {
@@ -481,6 +483,39 @@ void MessageClient::impl::parse_message (QByteArray const& msg
               }
               break;
 
+            case NetworkMessage::ExternalQsoContinuation:
+              {
+                QByteArray action_id;
+                QByteArray source;
+                Frequency dial_frequency {0};
+                QByteArray protocol_mode;
+                quint64 slot_epoch_ms {0};
+                qint32 snr {0};
+                double delta_time {0.};
+                quint32 delta_frequency {0};
+                QByteArray mode_marker;
+                QByteArray message;
+                bool low_confidence {false};
+                in >> action_id >> source >> dial_frequency >> protocol_mode
+                   >> slot_epoch_ms >> snr >> delta_time >> delta_frequency
+                   >> mode_marker >> message >> low_confidence;
+                TRACE_UDP ("ExternalQsoContinuation action:" << action_id
+                           << "source:" << source << "dial:" << dial_frequency
+                           << "mode:" << protocol_mode << "slot ms:" << slot_epoch_ms
+                           << "snr:" << snr << "dt:" << delta_time
+                           << "df:" << delta_frequency << "marker:" << mode_marker
+                           << "message:" << message << "low confidence:" << low_confidence);
+                if (check_status (in) == OK)
+                  {
+                    Q_EMIT self_->external_qso_continuation (
+                      QString::fromUtf8 (action_id), QString::fromUtf8 (source)
+                      , dial_frequency, QString::fromUtf8 (protocol_mode), slot_epoch_ms
+                      , snr, delta_time, delta_frequency, QString::fromUtf8 (mode_marker)
+                      , QString::fromUtf8 (message), low_confidence);
+                  }
+              }
+              break;
+
             case NetworkMessage::ExternalTxPlan:
               {
                 QByteArray action_id;
@@ -640,6 +675,8 @@ MessageClient::MessageClient (QString const& id, QString const& version, QString
   m_->set_server (server_name, network_interface_names);
 }
 
+MessageClient::~MessageClient () = default;
+
 QHostAddress MessageClient::server_address () const
 {
   return m_->server_;
@@ -791,6 +828,27 @@ void MessageClient::external_decode_ack (QString const& action_id, bool accepted
       out << action_id.toUtf8 () << accepted << reason.toUtf8 () << dial_frequency
           << protocol_mode.toUtf8 () << canonical_line.toUtf8 () << displayed << logged
           << quick_call_authorized;
+      m_->send_message (out, message, true, true);
+    }
+}
+
+void MessageClient::external_qso_continuation_ack (
+  QString const& action_id, bool accepted, QString const& reason
+  , Frequency dial_frequency, QString const& protocol_mode
+  , QString const& canonical_line, bool displayed, bool logged
+  , bool sequence_advanced, bool tx_enabled, bool auto_sequence_enabled
+  , QString const& active_dx_call)
+{
+  if (m_->server_port_ && !m_->server_.isNull ())
+    {
+      QByteArray message;
+      NetworkMessage::Builder out {
+        &message, NetworkMessage::ExternalQsoContinuationAck, m_->id_, m_->schema_};
+      out << action_id.toUtf8 () << accepted << reason.toUtf8 ()
+          << dial_frequency << protocol_mode.toUtf8 ()
+          << canonical_line.toUtf8 () << displayed << logged
+          << sequence_advanced << tx_enabled << auto_sequence_enabled
+          << active_dx_call.toUtf8 ();
       m_->send_message (out, message, true, true);
     }
 }

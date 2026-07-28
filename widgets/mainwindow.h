@@ -963,6 +963,12 @@ private:
                        , QString const& message, bool low_confidence
                        , bool quick_call_requested
                        , bool station_prepare_requested);
+  void externalQsoContinuation (
+    QString const& action_id, QString const& source
+    , Frequency dial_frequency, QString const& protocol_mode
+    , quint64 slot_epoch_ms, qint32 snr, double delta_time
+    , quint32 delta_frequency, QString const& mode_marker
+    , QString const& message, bool low_confidence);
   void externalTxPlan (QString const& action_id, Frequency dial_frequency
                        , QString const& protocol_mode, quint32 requested_tx_df);
   void rollbackExternalStationState (

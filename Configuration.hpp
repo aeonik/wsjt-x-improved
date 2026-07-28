@@ -234,6 +234,7 @@ public:
   bool accept_udp_requests () const;
   bool accept_external_decodes () const;
   bool external_decode_quick_call () const;
+  bool external_qso_continuation () const;
   bool udpWindowToFront () const;
   bool udpWindowRestore () const;
   Bands * bands ();
