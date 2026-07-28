@@ -194,6 +194,99 @@ private Q_SLOTS:
     QCOMPARE (applied_tx_df, quint32 {1650});
   }
 
+  void externalQsoContinuationAndAckWireOrder ()
+  {
+    QCOMPARE (static_cast<int> (NetworkMessage::ExternalQsoContinuation), 22);
+    QCOMPARE (static_cast<int> (NetworkMessage::ExternalQsoContinuationAck), 23);
+
+    QUdpSocket server;
+    QVERIFY (server.bind (QHostAddress {QHostAddress::LocalHost}, quint16 {0}));
+    MessageClient client {
+      "WSJT-X", "test", "test", "127.0.0.1", server.localPort (), {}, 1};
+    client.enable_external_decodes (true);
+    QSignalSpy continuation_spy {
+      &client, &MessageClient::external_qso_continuation};
+
+    QTRY_VERIFY (server.hasPendingDatagrams ());
+    QHostAddress client_address;
+    quint16 client_port {0};
+    auto heartbeat = readDatagram (server, client_address, client_port);
+    NetworkMessage::Reader heartbeat_reader {heartbeat};
+    QCOMPARE (heartbeat_reader.type (), NetworkMessage::Heartbeat);
+
+    QByteArray request;
+    NetworkMessage::Builder out {
+      &request, NetworkMessage::ExternalQsoContinuation, "WSJT-X", 3};
+    out << QByteArray {"a34cf7d0-8f63-4a93-87e7-924eb650c451"}
+        << QByteArray {"Omnilux test"} << quint64 {14074000}
+        << QByteArray {"FT8"} << quint64 {1785204000000}
+        << qint32 {-16} << double {.4} << quint32 {1264}
+        << QByteArray {"~"} << QByteArray {"KG7QVK R7RBE R-20"}
+        << false;
+    QCOMPARE (server.writeDatagram (request, client_address, client_port)
+              , qint64 {request.size ()});
+
+    QTRY_COMPARE (continuation_spy.size (), 1);
+    auto const arguments = continuation_spy.takeFirst ();
+    QCOMPARE (arguments.at (0).toString ()
+              , QString {"a34cf7d0-8f63-4a93-87e7-924eb650c451"});
+    QCOMPARE (arguments.at (1).toString (), QString {"Omnilux test"});
+    QCOMPARE (arguments.at (2).toULongLong (), qulonglong {14074000});
+    QCOMPARE (arguments.at (3).toString (), QString {"FT8"});
+    QCOMPARE (arguments.at (4).toULongLong (), qulonglong {1785204000000});
+    QCOMPARE (arguments.at (5).toInt (), -16);
+    QCOMPARE (arguments.at (6).toDouble (), .4);
+    QCOMPARE (arguments.at (7).toUInt (), quint32 {1264});
+    QCOMPARE (arguments.at (8).toString (), QString {"~"});
+    QCOMPARE (arguments.at (9).toString (), QString {"KG7QVK R7RBE R-20"});
+    QCOMPARE (arguments.at (10).toBool (), false);
+
+    client.external_qso_continuation_ack (
+      "a34cf7d0-8f63-4a93-87e7-924eb650c451", true, {}
+      , 14074000, "FT8", "223930 -16  0.4 1264 ~  KG7QVK R7RBE R-20"
+      , true, true, true, true, true, "R7RBE");
+    QTRY_VERIFY (server.hasPendingDatagrams ());
+    QHostAddress ack_sender;
+    quint16 ack_port {0};
+    auto ack = readDatagram (server, ack_sender, ack_port);
+    QCOMPARE (ack_sender, client_address);
+    QCOMPARE (ack_port, client_port);
+
+    NetworkMessage::Reader ack_reader {ack};
+    QCOMPARE (ack_reader.type (), NetworkMessage::ExternalQsoContinuationAck);
+    QCOMPARE (ack_reader.id (), QString {"WSJT-X"});
+    QByteArray action_id;
+    bool accepted {false};
+    QByteArray reason;
+    quint64 dial_frequency {0};
+    QByteArray protocol_mode;
+    QByteArray canonical_line;
+    bool displayed {false};
+    bool logged {false};
+    bool sequence_advanced {false};
+    bool tx_enabled {false};
+    bool auto_sequence_enabled {false};
+    QByteArray active_dx_call;
+    ack_reader >> action_id >> accepted >> reason >> dial_frequency
+               >> protocol_mode >> canonical_line >> displayed >> logged
+               >> sequence_advanced >> tx_enabled >> auto_sequence_enabled
+               >> active_dx_call;
+    QCOMPARE (ack_reader.status (), QDataStream::Ok);
+    QCOMPARE (action_id, QByteArray {"a34cf7d0-8f63-4a93-87e7-924eb650c451"});
+    QCOMPARE (accepted, true);
+    QCOMPARE (reason, QByteArray {});
+    QCOMPARE (dial_frequency, quint64 {14074000});
+    QCOMPARE (protocol_mode, QByteArray {"FT8"});
+    QCOMPARE (canonical_line
+              , QByteArray {"223930 -16  0.4 1264 ~  KG7QVK R7RBE R-20"});
+    QCOMPARE (displayed, true);
+    QCOMPARE (logged, true);
+    QCOMPARE (sequence_advanced, true);
+    QCOMPARE (tx_enabled, true);
+    QCOMPARE (auto_sequence_enabled, true);
+    QCOMPARE (active_dx_call, QByteArray {"R7RBE"});
+  }
+
 private:
   static QByteArray readDatagram (QUdpSocket& socket, QHostAddress& sender
                                   , quint16& sender_port)

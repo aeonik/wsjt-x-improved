@@ -689,6 +689,8 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
     });
   connect (m_messageClient, &MessageClient::reply, this, &MainWindow::replyToCQ);
   connect (m_messageClient, &MessageClient::external_decode, this, &MainWindow::externalDecode);
+  connect (m_messageClient, &MessageClient::external_qso_continuation
+           , this, &MainWindow::externalQsoContinuation);
   connect (m_messageClient, &MessageClient::external_tx_plan, this, &MainWindow::externalTxPlan);
   connect (m_messageClient, &MessageClient::close, this, &MainWindow::close);
   connect (m_messageClient, &MessageClient::replay, this, &MainWindow::replayDecodes);
@@ -13326,6 +13328,204 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
     {
       apply_receive_setup ();
     }
+}
+
+void MainWindow::externalQsoContinuation (
+  QString const& action_id, QString const& source
+  , Frequency dial_frequency, QString const& protocol_mode
+  , quint64 slot_epoch_ms, qint32 snr, double delta_time
+  , quint32 delta_frequency, QString const& mode_marker
+  , QString const& message, bool low_confidence)
+{
+  auto const active_dx_call = ui->dxCallEntry->text ().trimmed ();
+  auto const tx_enabled = m_auto && ui->autoButton->isChecked ();
+  auto const auto_sequence_enabled =
+    ui->cbAutoSeq->isVisible () && ui->cbAutoSeq->isEnabled ()
+    && ui->cbAutoSeq->isChecked ();
+  auto acknowledge = [=] (
+    bool accepted, QString const& reason
+    , QString const& canonical_line = QString {}
+    , bool displayed = false, bool logged = false
+    , bool sequence_advanced = false)
+    {
+      m_messageClient->external_qso_continuation_ack (
+        action_id, accepted, reason, dial_frequency, protocol_mode
+        , canonical_line, displayed, logged, sequence_advanced
+        , tx_enabled, auto_sequence_enabled, active_dx_call);
+    };
+  auto reject = [&acknowledge] (QString const& reason)
+    {
+      acknowledge (false, reason);
+    };
+  auto calls_match = [] (QString left, QString right)
+    {
+      left = left.trimmed ().remove (QRegularExpression {R"([<>{}])"});
+      right = right.trimmed ().remove (QRegularExpression {R"([<>{}])"});
+      return !left.isEmpty () && !right.isEmpty ()
+        && (left == right
+            || Radio::base_callsign (left) == Radio::base_callsign (right));
+    };
+
+  auto const now = QDateTime::currentDateTimeUtc ();
+  for (auto it = m_externalDecodeActions.begin ();
+       it != m_externalDecodeActions.end ();)
+    {
+      if (it.value () < now) it = m_externalDecodeActions.erase (it);
+      else ++it;
+    }
+
+  static QRegularExpression const action_id_re {
+    R"(^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$)"};
+  static QRegularExpression const control_character_re {R"([\x00-\x1f\x7f])"};
+  if (!action_id_re.match (action_id).hasMatch ())
+    {
+      reject ("invalid action id");
+      return;
+    }
+  if (m_externalDecodeActions.contains (action_id))
+    {
+      reject ("duplicate action id");
+      return;
+    }
+  m_externalDecodeActions.insert (action_id, now.addSecs (300));
+
+  if (!m_config.accept_external_decodes ()
+      || !m_config.external_qso_continuation ())
+    {
+      reject ("trusted external QSO continuation is disabled");
+      return;
+    }
+  if (m_externalDecodePending || m_externalTxPlanPending)
+    {
+      reject ("another external station action is being prepared");
+      return;
+    }
+  if (source.isEmpty () || source.size () > 128
+      || source.contains (control_character_re))
+    {
+      reject ("invalid external decode source");
+      return;
+    }
+  auto const marker_matches =
+    (protocol_mode == "FT8" && mode_marker == "~")
+    || (protocol_mode == "FT4" && mode_marker == "+");
+  if ((protocol_mode != "FT8" && protocol_mode != "FT4")
+      || m_mode != protocol_mode || m_freqNominal != dial_frequency
+      || !marker_matches)
+    {
+      reject ("decode does not match the active FT8/FT4 dial and mode");
+      return;
+    }
+  if (!tx_enabled || !auto_sequence_enabled)
+    {
+      reject ("Enable Tx and Auto Seq must already be operator-enabled");
+      return;
+    }
+  if (!m_monitoring || m_transmitting || m_tune || m_tx_when_ready
+      || m_rigState.ptt () || m_diskData || m_bFastMode
+      || SpecOp::NONE != m_specOp
+      || m_standardCallerQueue.hasActiveCaller ())
+    {
+      reject ("WSJT-X is not in a live active-QSO receive interval");
+      return;
+    }
+  if (m_QSOProgress <= CALLING || active_dx_call.isEmpty ()
+      || m_hisCall.trimmed ().isEmpty ()
+      || !calls_match (active_dx_call, m_hisCall))
+    {
+      reject ("WSJT-X has no matching active QSO partner");
+      return;
+    }
+  if (low_confidence)
+    {
+      reject ("low-confidence external decodes cannot advance Auto Seq");
+      return;
+    }
+  if (delta_frequency < static_cast<quint32> (ui->RxFreqSpinBox->minimum ())
+      || delta_frequency > static_cast<quint32> (ui->RxFreqSpinBox->maximum ()))
+    {
+      reject ("external decode offset is outside the active mode range");
+      return;
+    }
+  if (slot_epoch_ms > static_cast<quint64> (std::numeric_limits<qint64>::max ()))
+    {
+      reject ("invalid decode slot time");
+      return;
+    }
+  auto const slot_time = QDateTime::fromMSecsSinceEpoch (
+    static_cast<qint64> (slot_epoch_ms), Qt::UTC);
+  auto const age_ms = slot_time.msecsTo (now);
+  auto const maximum_age_ms = qMax<qint64> (
+    5000, qRound64 (2. * m_TRperiod * 1000.));
+  if (!slot_time.isValid () || age_ms < -2000 || age_ms > maximum_age_ms)
+    {
+      reject ("external decode is not from a fresh receive slot");
+      return;
+    }
+  auto const text = message.trimmed ();
+  if (text.isEmpty () || text != message || text != text.toUpper ()
+      || text.size () > 37 || text.contains (control_character_re))
+    {
+      reject ("external decode text is not canonical WSJT-X text");
+      return;
+    }
+
+  auto const canonical_line = decode_line (
+    slot_time.time (), snr, delta_time, delta_frequency, mode_marker, text);
+  DecodedText decoded {canonical_line};
+  QString sender_call;
+  QString sender_detail;
+  decoded.deCallAndGrid (sender_call, sender_detail);
+  if (!decoded.isStandardMessage ()
+      || !calls_match (decoded.call (), m_config.my_callsign ())
+      || !calls_match (sender_call, active_dx_call)
+      || !calls_match (sender_call, m_hisCall))
+    {
+      reject ("decode is not a standard directed reply from the active QSO partner");
+      return;
+    }
+
+  QTextCursor existing_start {ui->decodedTextBrowser->document ()};
+  existing_start.movePosition (QTextCursor::End);
+  if (!ui->decodedTextBrowser->document ()
+      ->find (canonical_line, existing_start, QTextDocument::FindBackward).isNull ())
+    {
+      reject ("canonical decode already exists in Band Activity");
+      return;
+    }
+
+  ui->decodedTextBrowser->displayDecodedText (
+    decoded, m_config.my_callsign (), protocol_mode, m_config.DXCC ()
+    , m_logBook, m_config.bands ()->find (dial_frequency), m_config.ppfx ());
+  auto logged = m_externalLoggedLines.contains (canonical_line);
+  if (!logged)
+    {
+      logged = write_all_impl (
+        "Rx", canonical_line, slot_time, dial_frequency, protocol_mode);
+      if (logged) m_externalLoggedLines.insert (canonical_line);
+    }
+  m_externalHistoryLines.insert (canonical_line);
+
+  auto const prior_progress = m_QSOProgress;
+  auto const prior_ntx = m_ntx;
+  auto_sequence (decoded, 25, 50);
+  auto const sequence_advanced =
+    (m_QSOProgress != prior_progress || m_ntx != prior_ntx)
+    && calls_match (active_dx_call, ui->dxCallEntry->text ())
+    && calls_match (active_dx_call, m_hisCall);
+  statusUpdate ();
+  if (!sequence_advanced)
+    {
+      acknowledge (
+        false, "native Auto Seq did not advance the active QSO"
+        , canonical_line, true, logged, false);
+      return;
+    }
+
+  qInfo () << "advanced active QSO from trusted external decode"
+           << action_id << source << canonical_line;
+  acknowledge (
+    true, QString {}, canonical_line, true, logged, true);
 }
 
 void MainWindow::externalTxPlan (QString const& action_id, Frequency dial_frequency
