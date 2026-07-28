@@ -626,7 +626,7 @@ void DisplayText::displayDecodedText(DecodedText const& decodedText, QString con
       if ((decodedText.clean_string () + " ").contains (QRegularExpression {regexp}))
         {
         QStringList tw;
-        if (mode == "FT8" or mode == "FT4" or mode == "MSK144") {
+        if (mode == "FT8" or mode == "FT4" or mode == "FT2" or mode == "MSK144") {
           tw=decodedText.string().mid(24).split(" ",SkipEmptyParts);
         } else {
           tw=decodedText.string().mid(22).split(" ",SkipEmptyParts);
@@ -686,6 +686,7 @@ void DisplayText::displayTransmittedText(QString text, QString modeTx, qint32 tx
 {
     QString t1=" @  ";
     if(modeTx=="FT4") t1=" +  ";
+    if(modeTx=="FT2") t1=" *  ";
     if(modeTx.contains("FT8")) t1=" ~  ";
     if(modeTx=="JT4") t1=" $  ";
     if(modeTx=="Q65") t1=" :  ";

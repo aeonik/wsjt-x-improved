@@ -11,9 +11,9 @@ IV3NWV, have been major contributors to development of _WSJT-X_ since
 unexpectedly in December 2021; Uwe Risse, DG2YCB, joined the core
 development team soon afterward, and Brian Moran, N9ADG, in 2022.
 
-_WSJT-X_ Version {VERSION_MAJOR}.{VERSION_MINOR} offers eleven
-different protocols or modes: *FST4*, *FT4*, *FT8*, *JT4*, *JT9*,
-*JT65*, *Q65*, *MSK144*, *WSPR*, *FST4W*, and *Echo*.  The first seven
+_WSJT-X_ Version {VERSION_MAJOR}.{VERSION_MINOR} offers twelve
+different protocols or modes: *FST4*, *FT2*, *FT4*, *FT8*, *JT4*, *JT9*,
+*JT65*, *Q65*, *MSK144*, *WSPR*, *FST4W*, and *Echo*.  The first eight
 are designed for making reliable QSOs under weak-signal
 conditions. They use nearly identical message structure and source
 encoding.  JT65 was designed for EME ("`moonbounce`") on VHF and
@@ -30,7 +30,8 @@ one-minute sequences, so a minimal QSO takes four to six minutes — two
 or three transmissions by each station, one sending in odd UTC minutes
 and the other even.  FT8 is four times faster (15-second T/R
 sequences) and less sensitive by a few dB.  FT4 is faster still (7.5 s
-T/R sequences) and especially well-suited for radio contesting.  FST4
+T/R sequences) and especially well-suited for radio contesting.  The
+experimental FT2 mode halves the FT4 period again to 3.75 s.  FST4
 is designed especially for the LF and MF bands.  Both FST4 and Q65
 offer a wide variety of timed sequence lengths, and Q65 a range of
 tone spacings for different propagation conditions.  On the HF bands,

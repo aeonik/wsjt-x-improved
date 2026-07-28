@@ -13,7 +13,7 @@ namespace
     StandardCallerReplyEligibility eligibility;
     eligibility.ordinary_ft8 = true;
     eligibility.queue_enabled = true;
-    eligibility.preceding_local_cq = true;
+    eligibility.active_local_cq_run = true;
     eligibility.valid_standard_message = true;
     eligibility.addressed_to_us = true;
     eligibility.initial_cq_response = true;
@@ -89,7 +89,7 @@ private Q_SLOTS:
     QTest::newRow ("eligible") << -1 << true;
     QTest::newRow ("not ordinary FT8") << 0 << false;
     QTest::newRow ("queue disabled") << 1 << false;
-    QTest::newRow ("no preceding local CQ") << 2 << false;
+    QTest::newRow ("no active local CQ run") << 2 << false;
     QTest::newRow ("invalid or non-standard message") << 3 << false;
     QTest::newRow ("addressed to another station") << 4 << false;
     QTest::newRow ("CQ or non-initial message") << 5 << false;
@@ -104,7 +104,7 @@ private Q_SLOTS:
       {
       case 0: eligibility.ordinary_ft8 = false; break;
       case 1: eligibility.queue_enabled = false; break;
-      case 2: eligibility.preceding_local_cq = false; break;
+      case 2: eligibility.active_local_cq_run = false; break;
       case 3: eligibility.valid_standard_message = false; break;
       case 4: eligibility.addressed_to_us = false; break;
       case 5: eligibility.initial_cq_response = false; break;
@@ -119,10 +119,10 @@ private Q_SLOTS:
              == model.collectCandidate (caller ("W8AAA"), eligibleReply ()));
 
     QVERIFY (model.beginReplyCollection ());
-    auto not_after_cq = eligibleReply ();
-    not_after_cq.preceding_local_cq = false;
+    auto outside_cq_run = eligibleReply ();
+    outside_cq_run.active_local_cq_run = false;
     QVERIFY (StandardCallerQueueModel::CandidateDisposition::Ineligible
-             == model.collectCandidate (caller ("W8AAA"), not_after_cq));
+             == model.collectCandidate (caller ("W8AAA"), outside_cq_run));
     auto const batch = model.commitReplyBatch (true, true);
     QCOMPARE (batch.added, 0);
     QCOMPARE (model.rowCount (), 0);
@@ -140,6 +140,7 @@ private Q_SLOTS:
     // Collection never changes QSO/model state while decoder lines remain.
     QCOMPARE (model.rowCount (), 0);
     QVERIFY (StandardCallerQueueModel::State::CollectingReplies == model.state ());
+    QVERIFY (model.isCollectingReplies ());
 
     auto const batch = model.commitReplyBatch (false, true);
     QCOMPARE (batch.added, 3);
@@ -153,6 +154,7 @@ private Q_SLOTS:
     QCOMPARE (model.columnCount (), 5);
     QVERIFY (StandardCallerQueueModel::State::WaitingForSelection
              == model.state ());
+    QVERIFY (!model.isCollectingReplies ());
 
     QCOMPARE (model.data (model.index (0, StandardCallerQueueModel::CallsignColumn))
               .toString (), QString {"W8AAA"});
@@ -450,6 +452,64 @@ private Q_SLOTS:
     QCOMPARE (model.waitingCount (), 1);
     QVERIFY (StandardCallerQueueModel::State::WaitingForSelection
              == model.state ());
+  }
+
+  void activeQsoCollectsLateCallersWithoutChangingActiveState ()
+  {
+    StandardCallerQueueModel model;
+    startCollection (model);
+    collect (model, caller ("W8AAA", "EN81", -12, 742));
+    collect (model, caller ("K9BBB", "EN62", -18, 1310));
+    model.commitReplyBatch (true, true);
+
+    QCOMPARE (model.activeCaller ()->callsign, QString {"W8AAA"});
+    QCOMPARE (waitingCallsigns (model), QStringList ({"K9BBB"}));
+    QVERIFY (model.beginReplyCollection ());
+    QVERIFY (model.isCollectingReplies ());
+    QVERIFY (StandardCallerQueueModel::State::QsoActive
+             == model.workflowState ());
+
+    auto newest = caller ("K9BBB", "EN63", -5, 1400, 15);
+    QVERIFY (StandardCallerQueueModel::CandidateDisposition::Collected
+             == model.collectCandidate (newest, eligibleReply ()));
+    collect (model, caller ("N4CCC", "EM73", -7, 2184, 15));
+    QVERIFY (StandardCallerQueueModel::CandidateDisposition::ActiveCaller
+             == model.collectCandidate (caller ("W8AAA"), eligibleReply ()));
+
+    auto const batch = model.commitReplyBatch (false, true);
+    QCOMPARE (batch.added, 1);
+    QCOMPARE (batch.updated, 1);
+    QCOMPARE (model.activeCaller ()->callsign, QString {"W8AAA"});
+    QCOMPARE (waitingCallsigns (model), QStringList ({"K9BBB", "N4CCC"}));
+    QCOMPARE (model.waitingCallers ().first ().grid, QString {"EN63"});
+    QCOMPARE (model.waitingCallers ().first ().snr, -5);
+    QVERIFY (!model.isCollectingReplies ());
+    QVERIFY (StandardCallerQueueModel::State::QsoActive == model.state ());
+  }
+
+  void lateCallerBatchPreservesLoggingBarrier ()
+  {
+    StandardCallerQueueModel model;
+    startCollection (model);
+    collect (model, caller ("W8AAA"));
+    model.commitReplyBatch (true, true);
+    QVERIFY (model.markAwaitingLoggingCompletion ());
+
+    QVERIFY (model.beginReplyCollection ());
+    collect (model, caller ("K9BBB"));
+    auto const batch = model.commitReplyBatch (false, true);
+    QCOMPARE (batch.added, 1);
+    QCOMPARE (model.activeCaller ()->callsign, QString {"W8AAA"});
+    QCOMPARE (waitingCallsigns (model), QStringList ({"K9BBB"}));
+    QVERIFY (StandardCallerQueueModel::State::AwaitingLoggingCompletion
+             == model.workflowState ());
+    QVERIFY (!model.activateHead ());
+
+    QVERIFY (!model.completeActiveCaller (false));
+    QVERIFY (!model.hasActiveCaller ());
+    QCOMPARE (waitingCallsigns (model), QStringList ({"K9BBB"}));
+    QVERIFY (model.activateHead ());
+    QCOMPARE (model.activeCaller ()->callsign, QString {"K9BBB"});
   }
 
   void loggingBoundaryAdvancesExactlyOneCaller ()

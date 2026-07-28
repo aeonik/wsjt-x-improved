@@ -6,6 +6,11 @@ Operating Activities *Q65 Pileup* and *SuperFox mode*, an option to
 *Update Hamlib* at the click of a button, a new program feature 
 *Message System*, and a number of other enhancements and bug fixes.
 
+- This build integrates the experimental, open-source *FT2* mode from
+  _WSJT-X Improved_ 3.1.0.  FT2 carries the standard 77-bit message set
+  in 3.75-second T/R periods and remains compatible with ordinary FT2
+  stations; it does not use Fox, Hound, or multistream transmission.
+
 - *QMAP* and *Q65 Pileup* mode are of particular interest to those engaged
   in Earth-Moon-Earth (EME) communication, but other applications may
   be found for them as well.  QMAP is derived from MAP65, an older program used since 2007 for
