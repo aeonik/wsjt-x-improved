@@ -140,8 +140,11 @@ contains
          naptypes(4,1:4)=(/3,6,0,0/) ! Tx4
          naptypes(5,1:4)=(/3,1,2,0/) ! Tx5
 
-         mycall0=''
-         hiscall0=''
+! Force AP setup on the first invocation, including command-line decoder
+! runs where both calls are blank.  Blank sentinels skipped the setup and
+! left the saved AP arrays undefined until a callsign changed.
+         mycall0=char(0)
+         hiscall0=char(0)
          first=.false.
       endif
 
