@@ -68,22 +68,14 @@ private Q_SLOTS:
     QCOMPARE (prepare_arguments.at (12).toBool (), true);
   }
 
-  void existingNativeDecodeAdoptionRequiresExactUnclaimedState ()
+  void existingNativeDecodeAdoptionRequiresUnclaimedRow ()
   {
     using ExternalDecodePolicy::may_adopt_existing_native_row;
 
-    QVERIFY (may_adopt_existing_native_row (
-      true, false, false, "JT65", "JT65", 21076000, 21076000));
-    QVERIFY (!may_adopt_existing_native_row (
-      false, false, false, "JT65", "JT65", 21076000, 21076000));
-    QVERIFY (!may_adopt_existing_native_row (
-      true, true, false, "JT65", "JT65", 21076000, 21076000));
-    QVERIFY (!may_adopt_existing_native_row (
-      true, false, true, "JT65", "JT65", 21076000, 21076000));
-    QVERIFY (!may_adopt_existing_native_row (
-      true, false, false, "FT8", "JT65", 21076000, 21076000));
-    QVERIFY (!may_adopt_existing_native_row (
-      true, false, false, "JT65", "JT65", 14076000, 21076000));
+    QVERIFY (may_adopt_existing_native_row (true, false, false));
+    QVERIFY (!may_adopt_existing_native_row (false, false, false));
+    QVERIFY (!may_adopt_existing_native_row (true, true, false));
+    QVERIFY (!may_adopt_existing_native_row (true, false, true));
   }
 
   void externalTxPlanAndAckWireOrder ()

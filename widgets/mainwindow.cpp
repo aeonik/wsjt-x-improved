@@ -13307,8 +13307,7 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
   auto const adopt_existing_native_row =
     ExternalDecodePolicy::may_adopt_existing_native_row (
       canonical_row_exists, m_externalHistoryLines.contains (canonical_line),
-      m_externalDecodeLines.contains (canonical_line), m_mode, protocol_mode,
-      m_freqNominal, dial_frequency);
+      m_externalDecodeLines.contains (canonical_line));
   if (canonical_row_exists && !adopt_existing_native_row)
     {
       reject ("canonical decode already exists in Band Activity");
@@ -13406,9 +13405,15 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
     start.movePosition (QTextCursor::End);
     auto const row_is_still_displayed = !ui->decodedTextBrowser->document ()
       ->find (canonical_line, start, QTextDocument::FindBackward).isNull ();
-    if (row_is_still_displayed && !adopt_existing_native_row)
+    auto const adopt_displayed_native_row =
+      ExternalDecodePolicy::may_adopt_existing_native_row (
+        row_is_still_displayed,
+        m_externalHistoryLines.contains (canonical_line),
+        m_externalDecodeLines.contains (canonical_line));
+    if (row_is_still_displayed && !adopt_displayed_native_row)
       {
-        fail_preparation ("canonical decode appeared during preparation");
+        fail_preparation (
+          "canonical decode is already associated with an external action");
         return;
       }
     auto logged = false;
