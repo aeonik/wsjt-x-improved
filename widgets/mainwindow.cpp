@@ -78,6 +78,7 @@
 #include "Radio.hpp"
 #include "models/Bands.hpp"
 #include "Transceiver/TransceiverFactory.hpp"
+#include "Transceiver/SplitFrequencyPolicy.hpp"
 #include "models/StationList.hpp"
 #include "validators/LiveFrequencyValidator.hpp"
 #include "Network/MessageClient.hpp"
@@ -11733,10 +11734,13 @@ void MainWindow::WSPR_config(bool b)
     if(m_config.miles()) t += " mi";
     if(!m_config.miles()) t += " km";
     ui->lh_decodes_headings_label->setText(t);
-    if (m_config.is_transceiver_online ()) {
-      m_config.transceiver_tx_frequency (0); // turn off split
-    }
     m_bSimplex = true;
+    // Keep a configured split route active for stations that transmit through
+    // VFO B, but lock its dial frequency to the receive VFO.
+    if (m_config.is_transceiver_online () && m_config.split_mode ())
+      {
+        setXIT (ui->TxFreqSpinBox->value ());
+      }
   } else
     {
       m_bSimplex = false;
@@ -12265,23 +12269,27 @@ void MainWindow::setXIT(int n, Frequency base)
     }
   if (!base) base = m_freqNominal;
   m_XIT = 0;
-  if (!(m_bSimplex || (SpecOp::FOX==m_specOp && m_config.superFox()))) {
-    // m_bSimplex is false, so we can use split mode if requested
-    if (m_config.split_mode () && (!m_config.enable_VHF_features () ||
-        m_mode.startsWith ("FT") || m_mode=="FST4")) {
-      // Don't use XIT for VHF & up
-      m_XIT=(n/500)*500 - 1500;
+  if (!(SpecOp::FOX==m_specOp && m_config.superFox())) {
+    qint64 requested_xit {0};
+    if (!m_bSimplex && m_config.split_mode ()
+        && (!m_config.enable_VHF_features ()
+            || m_mode.startsWith ("FT") || m_mode=="FST4")) {
+      // Don't use XIT for VHF & up or for same-frequency split routing.
+      requested_xit=(n/500)*500 - 1500;
     }
 
-    if ((m_monitoring || m_transmitting)
+    auto const split_plan = SplitFrequencyPolicy::make_plan (
+      m_freqNominal, base, requested_xit, m_astroCorrection.rx,
+      m_astroCorrection.tx, m_bSimplex);
+    m_XIT = static_cast<int> (split_plan.xit_);
+
+    if ((m_bSimplex || m_monitoring || m_transmitting)
         && m_config.is_transceiver_online ()
         && m_config.split_mode ())
       {
-        // All conditions are met, reset the transceiver Tx dial
-        // frequency
-        m_freqTxNominal = base + m_XIT;
+        m_freqTxNominal = split_plan.nominal_tx_frequency_;
         if (m_astroWidget) m_astroWidget->nominal_frequency (m_freqNominal, m_freqTxNominal);
-        m_config.transceiver_tx_frequency (m_freqTxNominal + m_astroCorrection.tx);
+        m_config.transceiver_tx_frequency (split_plan.rig_tx_frequency_);
       }
   }
   if (SpecOp::FOX==m_specOp && m_config.superFox()
@@ -12437,7 +12445,10 @@ void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const&
             m_wideGraph->setDialFreq(m_freqNominal / 1.e6);
           }
       } else {
-        m_freqTxNominal = s.split () ? s.tx_frequency () - m_astroCorrection.tx : s.frequency ();
+        m_freqTxNominal = s.split ()
+          ? s.tx_frequency ()
+            - (m_bSimplex ? m_astroCorrection.rx : m_astroCorrection.tx)
+          : s.frequency ();
       }
       if (m_astroWidget) m_astroWidget->nominal_frequency (m_freqNominal, m_freqTxNominal);
   }
@@ -14709,7 +14720,9 @@ void MainWindow::setRig (Frequency f)
     {
       if (m_transmitting && m_config.split_mode () && !(m_config.superFox() && m_specOp==SpecOp::FOX))
         {
-          m_config.transceiver_tx_frequency (m_freqTxNominal + m_astroCorrection.tx);
+          m_config.transceiver_tx_frequency (
+            m_freqTxNominal
+            + (m_bSimplex ? m_astroCorrection.rx : m_astroCorrection.tx));
         }
       else
         {

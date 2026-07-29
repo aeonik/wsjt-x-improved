@@ -633,7 +633,7 @@ private:
   bool    m_tuneup;
   bool    m_bTxTime;
   bool    m_rxDone;
-  bool    m_bSimplex; // not using split even if it is available
+  bool    m_bSimplex; // Rx and Tx dial frequencies must be identical
   bool    m_bEchoTxOK;
   bool    m_bTransmittedEcho;
   bool    m_bEchoTxed;

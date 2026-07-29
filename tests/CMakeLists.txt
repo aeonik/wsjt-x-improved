@@ -44,3 +44,7 @@ add_executable (test_decodedtext_source
   )
 target_link_libraries (test_decodedtext_source wsjt_qt Qt5::Test)
 add_test (test_decodedtext_source test_decodedtext_source)
+
+add_executable (test_split_frequency_policy test_split_frequency_policy.cpp)
+target_link_libraries (test_split_frequency_policy Qt5::Test)
+add_test (test_split_frequency_policy test_split_frequency_policy)
