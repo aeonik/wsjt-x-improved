@@ -29,10 +29,19 @@
 class DecodedText
 {
 public:
-  explicit DecodedText (QString const& message);
+  enum class Source
+  {
+    Unspecified,
+    WsjtX,
+    External
+  };
+
+  explicit DecodedText (QString const& message, Source source = Source::Unspecified);
 
   QString string() const { return string_; };
   QString clean_string() const { return clean_string_; };
+  Source source() const { return source_; }
+  QString sourceBadge() const;
   QStringList messageWords () const;
   int indexOf(QString s) const { return string_.indexOf(s); };
   int indexOf(QString s, int i) const { return string_.indexOf(s,i); };
@@ -82,6 +91,7 @@ private:
   QString message_;
   QString message0_;
   bool is_standard_;
+  Source source_;
 };
 
 #endif // DECODEDTEXT_H

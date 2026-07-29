@@ -81,6 +81,7 @@
 #include "models/StationList.hpp"
 #include "validators/LiveFrequencyValidator.hpp"
 #include "Network/MessageClient.hpp"
+#include "Network/ExternalDecodePolicy.hpp"
 #include "Network/FoxVerifier.hpp"
 #include "Network/wsprnet.h"
 #include "signalmeter.h"
@@ -2375,7 +2376,8 @@ void MainWindow::fastSink(qint64 frames)
 
   if(bmsk144 and (line[0]!=0)) {
     QString message {QString::fromLatin1 (line)};
-    DecodedText decodedtext {message.replace (QChar::LineFeed, "")};
+    DecodedText decodedtext {
+      message.replace (QChar::LineFeed, ""), DecodedText::Source::WsjtX};
 
     QString text = decodedtext.string().replace("<","").replace(">","");   // for Wait features
 
@@ -5044,7 +5046,8 @@ void::MainWindow::fast_decode_done()
     if(narg[13]/8==narg[12]) message=message.trimmed().replace("<...>",m_calls);
 
 //Left (Band activity) window
-    DecodedText decodedtext {message.replace (QChar::LineFeed, "")};
+    DecodedText decodedtext {
+      message.replace (QChar::LineFeed, ""), DecodedText::Source::WsjtX};
     if(!m_bFastDone) {
       ui->decodedTextBrowser->displayDecodedText (decodedtext, m_config.my_callsign (), m_mode, m_config.DXCC (),
          m_logBook, m_currentBandPeriod, m_config.ppfx ());
@@ -5658,8 +5661,11 @@ void MainWindow::readFromStdout()                             //readFromStdout
         {
           uploadWSPRSpots (true, line_read);
         }
-      DecodedText decodedtext0 {QString::fromUtf8(line_read.constData())};
-      DecodedText decodedtext {QString::fromUtf8(line_read.constData()).remove("TU; ")};
+      DecodedText decodedtext0 {
+        QString::fromUtf8 (line_read.constData ()), DecodedText::Source::WsjtX};
+      DecodedText decodedtext {
+        QString::fromUtf8 (line_read.constData ()).remove ("TU; "),
+        DecodedText::Source::WsjtX};
       observeStandardCallerQueueDecode (decodedtext0);
 
       if(m_mode=="FT8" and SpecOp::FOX == m_specOp and
@@ -6227,7 +6233,10 @@ void MainWindow::readFromStdout()                             //readFromStdout
 
           // display country names for JT65 and JT9 like for FT8
           if ((m_mode == "JT65" or m_mode == "JT9" or m_mode == "JT4") && m_config.DXCC()) {
-              DecodedText decodedtextJT {((QString::fromUtf8(line_read.left(44).constData())) + (QString::fromUtf8(line_read.mid(62, 2).constData())))};
+              DecodedText decodedtextJT {
+                ((QString::fromUtf8 (line_read.left (44).constData ()))
+                 + (QString::fromUtf8 (line_read.mid (62, 2).constData ()))),
+                DecodedText::Source::WsjtX};
               ui->decodedTextBrowser->displayDecodedText (decodedtextJT, m_config.my_callsign (), m_mode, m_config.DXCC (),
                                                           m_logBook, m_currentBandPeriod, m_config.ppfx (),
                                                           ui->cbCQonly->isVisible() && ui->cbCQonly->isChecked(),
@@ -6691,7 +6700,9 @@ void MainWindow::readFromStdout()                             //readFromStdout
         if(m_mode=="FST4W" and okToPost) {
           line_read=line_read.left(22) + " CQ " + line_read.trimmed().mid(22);
           auto p = line_read.lastIndexOf (' ');
-          DecodedText FST4W_post {QString::fromUtf8 (line_read.left (p).constData ())};
+          DecodedText FST4W_post {
+            QString::fromUtf8 (line_read.left (p).constData ()),
+            DecodedText::Source::WsjtX};
           pskPost(FST4W_post);
         } else {
           if (stdMsg && okToPost) pskPost(decodedtext);
@@ -13280,8 +13291,14 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
     slot_time.time (), snr, delta_time, delta_frequency, mode_marker, text);
   QTextCursor existing_start {ui->decodedTextBrowser->document ()};
   existing_start.movePosition (QTextCursor::End);
-  if (!ui->decodedTextBrowser->document ()
-      ->find (canonical_line, existing_start, QTextDocument::FindBackward).isNull ())
+  auto const canonical_row_exists = !ui->decodedTextBrowser->document ()
+    ->find (canonical_line, existing_start, QTextDocument::FindBackward).isNull ();
+  auto const adopt_existing_native_row =
+    ExternalDecodePolicy::may_adopt_existing_native_row (
+      canonical_row_exists, m_externalHistoryLines.contains (canonical_line),
+      m_externalDecodeLines.contains (canonical_line), m_mode, protocol_mode,
+      m_freqNominal, dial_frequency);
+  if (canonical_row_exists && !adopt_existing_native_row)
     {
       reject ("canonical decode already exists in Band Activity");
       return;
@@ -13374,24 +13391,30 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
         return;
       }
 
-    DecodedText completed_decode {canonical_line};
     QTextCursor start {ui->decodedTextBrowser->document ()};
     start.movePosition (QTextCursor::End);
-    if (!ui->decodedTextBrowser->document ()
-        ->find (canonical_line, start, QTextDocument::FindBackward).isNull ())
+    auto const row_is_still_displayed = !ui->decodedTextBrowser->document ()
+      ->find (canonical_line, start, QTextDocument::FindBackward).isNull ();
+    if (row_is_still_displayed && !adopt_existing_native_row)
       {
         fail_preparation ("canonical decode appeared during preparation");
         return;
       }
-    ui->decodedTextBrowser->displayDecodedText (
-      completed_decode, m_config.my_callsign (), protocol_mode, m_config.DXCC ()
-      , m_logBook, m_config.bands ()->find (dial_frequency), m_config.ppfx ());
-    auto logged = m_externalLoggedLines.contains (canonical_line);
-    if (!logged)
+    auto logged = false;
+    if (!row_is_still_displayed)
       {
-        logged = write_all_impl (
-          "Rx", canonical_line, completed_slot_time, dial_frequency, protocol_mode);
-        if (logged) m_externalLoggedLines.insert (canonical_line);
+        DecodedText completed_decode {
+          canonical_line, DecodedText::Source::External};
+        ui->decodedTextBrowser->displayDecodedText (
+          completed_decode, m_config.my_callsign (), protocol_mode, m_config.DXCC ()
+          , m_logBook, m_config.bands ()->find (dial_frequency), m_config.ppfx ());
+        logged = m_externalLoggedLines.contains (canonical_line);
+        if (!logged)
+          {
+            logged = write_all_impl (
+              "Rx", canonical_line, completed_slot_time, dial_frequency, protocol_mode);
+            if (logged) m_externalLoggedLines.insert (canonical_line);
+          }
       }
     ExternalDecodeRecord record {
       completed_at.addSecs (5), dial_frequency, protocol_mode, action_id
@@ -13404,7 +13427,10 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
     record.prior_tx_dial = prior_tx_dial;
     m_externalDecodeLines.insert (canonical_line, record);
     m_externalHistoryLines.insert (canonical_line);
-    qInfo () << "accepted passive external decode" << action_id << source
+    qInfo () << (row_is_still_displayed
+                   ? "adopted existing native decode for external action"
+                   : "accepted passive external decode")
+             << action_id << source
              << canonical_line << "low confidence:" << low_confidence;
     // Publish the converged receive state before acknowledging it.  The
     // sender still validates the Ack and retained Status independently.
@@ -13646,7 +13672,7 @@ void MainWindow::externalQsoContinuation (
 
   auto const canonical_line = decode_line (
     slot_time.time (), snr, delta_time, delta_frequency, mode_marker, text);
-  DecodedText decoded {canonical_line};
+  DecodedText decoded {canonical_line, DecodedText::Source::External};
   QString sender_call;
   QString sender_detail;
   decoded.deCallAndGrid (sender_call, sender_detail);

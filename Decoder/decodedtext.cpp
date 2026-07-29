@@ -4,6 +4,7 @@
 #include <QRegularExpression>
 #include <QDebug>
 #include "qt_helpers.hpp"
+#include "wsjtx_config.h"
 
 extern "C" {
   bool stdmsg_(char const * msg, fortran_charlen_t);
@@ -46,13 +47,14 @@ namespace
                                , QRegularExpression::ExtendedPatternSyntaxOption};
 }
 
-DecodedText::DecodedText (QString const& the_string)
+DecodedText::DecodedText (QString const& the_string, Source source)
   : string_ {the_string.left (the_string.indexOf (QChar::Nbsp))} // discard appended info
   , clean_string_ {string_}
   , padding_ {string_.indexOf (" ") > 4 ? 2 : 0} // allow for
                                                     // seconds
   , message_ {string_.mid (column_qsoText + padding_).trimmed ()}
   , is_standard_ {false}
+  , source_ {source}
 {
   // discard appended AP info
   clean_string_.replace (QRegularExpression {R"(^(.*?)(?:\?\s)?[aq][0-9].*$)"}, "\\1");
@@ -87,6 +89,20 @@ DecodedText::DecodedText (QString const& the_string)
       is_standard_ = stdmsg_(message_c_string.constData(),37);
     }
 };
+
+QString DecodedText::sourceBadge() const
+{
+  switch (source_)
+    {
+    case Source::WsjtX:
+      return "[W]";
+    case Source::External:
+      return "[O]";
+    case Source::Unspecified:
+      return {};
+    }
+  return {};
+}
 
 QStringList DecodedText::messageWords () const
 {

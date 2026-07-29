@@ -521,6 +521,12 @@ void DisplayText::displayDecodedText(DecodedText const& decodedText, QString con
   QString extra;
   QString state;    // NJ0A
 
+  auto const source_badge = decodedText.sourceBadge ();
+  if (!source_badge.isEmpty ())
+    {
+      extra += source_badge + QChar {' '};
+    }
+
   if (displayDXCCEntity && dxGrid.length() > 0  && logBook.countries ()->lookup (dxCall).primary_prefix  == "K") {
       //std::cout << dxCall << " -> " << dxGrid <<  " " << logBook.countries ()->lookup (dxCall).primary_prefix <<"\n";
       if (m_config->GridMap()) {

@@ -37,3 +37,10 @@ add_test (test_external_station_protocol test_external_station_protocol)
 add_executable (test_ft2_mode test_ft2_mode.cpp)
 target_link_libraries (test_ft2_mode wsjt_qt wsjt_cxx Qt5::Test)
 add_test (test_ft2_mode test_ft2_mode)
+
+add_executable (test_decodedtext_source
+  test_decodedtext_source.cpp
+  ../Decoder/decodedtext.cpp
+  )
+target_link_libraries (test_decodedtext_source wsjt_qt Qt5::Test)
+add_test (test_decodedtext_source test_decodedtext_source)
