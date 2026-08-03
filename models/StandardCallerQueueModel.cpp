@@ -83,6 +83,10 @@ QVariant StandardCallerQueueModel::data (QModelIndex const& model_index,
     case FirstHeardRole: return caller->first_heard_utc;
     case LastHeardRole: return caller->last_heard_utc;
     case RawMessageRole: return caller->raw_message;
+    case ResumeStateRole:
+      return static_cast<int> (caller->resume_state);
+    case AutomaticSelectionRole: return caller->automatic_selection;
+    case ReportTransmissionsRole: return caller->report_transmissions;
 
     case Qt::DisplayRole:
     case Qt::EditRole:
@@ -94,6 +98,7 @@ QVariant StandardCallerQueueModel::data (QModelIndex const& model_index,
         case DfColumn: return caller->rx_df;
         case AgeColumn:
           return ageText (*caller, QDateTime::currentDateTimeUtc ());
+        case StatusColumn: return statusText (*caller, active);
         }
       break;
 
@@ -103,10 +108,11 @@ QVariant StandardCallerQueueModel::data (QModelIndex const& model_index,
         .arg (caller->grid)
         .arg (caller->snr)
         .arg (caller->rx_df)
-        .arg (ageText (*caller, QDateTime::currentDateTimeUtc ()));
+        .arg (ageText (*caller, QDateTime::currentDateTimeUtc ()))
+        + " " + statusText (*caller, active);
 
     case Qt::ToolTipRole:
-      return caller->raw_message;
+      return caller->raw_message + "\n" + statusText (*caller, active);
 
     case Qt::TextAlignmentRole:
       if (SnrColumn == model_index.column ()
@@ -157,6 +163,7 @@ QVariant StandardCallerQueueModel::headerData (int section,
         case SnrColumn: return tr ("SNR");
         case DfColumn: return tr ("DF");
         case AgeColumn: return tr ("Age");
+        case StatusColumn: return tr ("State");
         }
     }
   return QAbstractTableModel::headerData (section, orientation, role);
@@ -300,6 +307,48 @@ auto StandardCallerQueueModel::collectCandidate (
   return CandidateDisposition::Collected;
 }
 
+auto StandardCallerQueueModel::enqueueCaller (QueuedCaller const& candidate)
+  -> CandidateDisposition
+{
+  auto caller = normalizedCaller (candidate);
+  auto const key = caller.callsign;
+  if (key.isEmpty ())
+    {
+      return CandidateDisposition::InvalidCallsign;
+    }
+  if (m_has_active && normalizedCallsign (m_active.callsign) == key)
+    {
+      return CandidateDisposition::ActiveCaller;
+    }
+  if (m_closed_keys.contains (key))
+    {
+      return CandidateDisposition::ClosedCaller;
+    }
+
+  auto const waiting_index = waitingIndexForKey (key);
+  if (waiting_index >= 0)
+    {
+      updateCaller (m_waiting[waiting_index], caller);
+      emitRowChanged (rowForWaitingIndex (waiting_index));
+      return CandidateDisposition::UpdatedCandidate;
+    }
+  if (m_waiting.size () >= m_capacity)
+    {
+      return CandidateDisposition::QueueFull;
+    }
+
+  auto const row = rowCount ();
+  beginInsertRows (QModelIndex {}, row, row);
+  m_waiting.append (caller);
+  endInsertRows ();
+  Q_EMIT waitingCountChanged (m_waiting.size ());
+  if (!m_has_active)
+    {
+      setWorkflowState (State::WaitingForSelection);
+    }
+  return CandidateDisposition::Collected;
+}
+
 auto StandardCallerQueueModel::commitReplyBatch (
     bool automatic_initial_selection_enabled,
     bool auto_seq_enabled,
@@ -375,27 +424,24 @@ auto StandardCallerQueueModel::commitReplyBatch (
       Q_EMIT waitingCountChanged (m_waiting.size ());
     }
 
-  if (!m_has_active
-      && !m_waiting.isEmpty ()
-      && automatic_initial_selection_enabled
-      && auto_seq_enabled
-      && !m_paused)
+  if (!m_has_active && !m_waiting.isEmpty ()
+      && automatic_initial_selection_enabled && auto_seq_enabled && !m_paused)
     {
       result.activated = activateHead ();
     }
-  else if (m_has_active)
+  if (m_has_active)
     {
       if (State::AwaitingLoggingCompletion != prior_workflow_state)
         {
           setWorkflowState (State::QsoActive);
         }
     }
-  else if (!m_waiting.isEmpty ())
+  else if (!result.activated && !m_waiting.isEmpty ())
     {
       setWorkflowState (State::WaitingForSelection);
       result.waiting_for_selection = true;
     }
-  else
+  else if (!result.activated)
     {
       setWorkflowState (State::Idle);
     }
@@ -428,7 +474,14 @@ void StandardCallerQueueModel::discardReplyBatch ()
 
 bool StandardCallerQueueModel::activateHead ()
 {
-  return activateWaitingIndex (0);
+  for (auto i = 0; i < m_waiting.size (); ++i)
+    {
+      if (m_waiting.at (i).automatic_selection)
+        {
+          return activateWaitingIndex (i);
+        }
+    }
+  return false;
 }
 
 bool StandardCallerQueueModel::activateRow (int row)
@@ -478,6 +531,73 @@ bool StandardCallerQueueModel::skipActiveCaller (bool auto_advance)
       return false;
     }
   return finishActiveCaller (auto_advance);
+}
+
+bool StandardCallerQueueModel::parkActiveCaller (bool wait_for_fresh_decode)
+{
+  if (!m_has_active
+      || State::AwaitingLoggingCompletion == m_workflow_state)
+    {
+      return false;
+    }
+
+  beginResetModel ();
+  m_active.resume_state = wait_for_fresh_decode
+    ? QueuedCaller::ResumeState::WaitingToHear
+    : QueuedCaller::ResumeState::Parked;
+  m_active.automatic_selection = !wait_for_fresh_decode;
+  m_waiting.append (m_active);
+  m_active = {};
+  m_has_active = false;
+  endResetModel ();
+
+  setWorkflowState (State::WaitingForSelection);
+  Q_EMIT activeCallerChanged ();
+  Q_EMIT waitingCountChanged (m_waiting.size ());
+  return true;
+}
+
+bool StandardCallerQueueModel::refreshCaller (QueuedCaller const& candidate)
+{
+  auto const caller = normalizedCaller (candidate);
+  auto const key = caller.callsign;
+  if (key.isEmpty ())
+    {
+      return false;
+    }
+
+  if (m_has_active && normalizedCallsign (m_active.callsign) == key)
+    {
+      updateCaller (m_active, caller);
+      emitRowChanged (0);
+      return true;
+    }
+
+  auto const waiting_index = waitingIndexForKey (key);
+  if (waiting_index < 0)
+    {
+      return false;
+    }
+
+  auto& waiting = m_waiting[waiting_index];
+  updateCaller (waiting, caller);
+  if (QueuedCaller::ResumeState::WaitingToHear == waiting.resume_state)
+    {
+      waiting.resume_state = QueuedCaller::ResumeState::Parked;
+      waiting.automatic_selection = true;
+    }
+  emitRowChanged (rowForWaitingIndex (waiting_index));
+  return true;
+}
+
+void StandardCallerQueueModel::noteActiveReportTransmission ()
+{
+  if (!m_has_active)
+    {
+      return;
+    }
+  ++m_active.report_transmissions;
+  emitRowChanged (0);
 }
 
 bool StandardCallerQueueModel::moveToTop (int row)
@@ -754,8 +874,14 @@ void StandardCallerQueueModel::updateCaller (QueuedCaller& target,
                                              QueuedCaller const& newest)
 {
   auto const first_heard = target.first_heard_utc;
+  auto const resume_state = target.resume_state;
+  auto const automatic_selection = target.automatic_selection;
+  auto const report_transmissions = target.report_transmissions;
   target = newest;
   target.first_heard_utc = first_heard;
+  target.resume_state = resume_state;
+  target.automatic_selection = automatic_selection;
+  target.report_transmissions = report_transmissions;
 }
 
 QString StandardCallerQueueModel::ageText (QueuedCaller const& caller,
@@ -773,4 +899,34 @@ QString StandardCallerQueueModel::ageText (QueuedCaller const& caller,
       .arg (remaining_seconds, 2, 10, QLatin1Char {'0'})
     : QString {"%1:%2"}.arg (minutes, 2, 10, QLatin1Char {'0'})
       .arg (remaining_seconds, 2, 10, QLatin1Char {'0'});
+}
+
+QString StandardCallerQueueModel::statusText (QueuedCaller const& caller,
+                                              bool active)
+{
+  QString status;
+  if (active)
+    {
+      status = tr ("Active");
+    }
+  else
+    {
+      switch (caller.resume_state)
+        {
+        case QueuedCaller::ResumeState::Fresh:
+          status = tr ("Waiting");
+          break;
+        case QueuedCaller::ResumeState::Parked:
+          status = tr ("Parked");
+          break;
+        case QueuedCaller::ResumeState::WaitingToHear:
+          status = tr ("Waiting to hear");
+          break;
+        }
+    }
+  if (caller.report_transmissions)
+    {
+      status += tr (" (report x%1)").arg (caller.report_transmissions);
+    }
+  return status;
 }

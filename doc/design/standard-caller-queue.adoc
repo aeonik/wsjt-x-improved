@@ -14,9 +14,10 @@ move-to-top, removal, clearing, and transfer from waiting to active
 state.  Standard operation does not consume `m_houndQueue`.  Its
 callers are stored in a separate typed model containing callsign,
 grid, decoded message, S/N, DT, DF, transmit parity, and first/last
-heard times.  Consequently no fixed-column Fox record, Fox sequence,
-Fox waveform generator, or Fox logging state enters the standard
-queue path.
+heard times.  It also stores a resumable disposition, automatic-selection
+eligibility, the latest QSO message, and cumulative report attempts.
+Consequently no fixed-column Fox record, Fox sequence, Fox waveform
+generator, or Fox logging state enters the standard queue path.
 
 == Decode-batch collection
 
@@ -37,15 +38,38 @@ order.  The active caller and calls already completed in the current
 run are not re-enqueued.  Capacity overflow is reported to the
 operator instead of being silently discarded.
 
-Once a collected reply becomes the first active QSO, that QSO continues
-accepting valid initial calls addressed to this station in later receive
-periods.  Each later period uses the same decode-batch commit
+Once a collected reply becomes active, the queue continues accepting valid
+initial calls addressed to this station in later receive periods throughout
+the same CQ run.  Each later period uses the same decode-batch commit
 boundary.  Supplemental collection is orthogonal to the active QSO and
 logging states, so it can append or refresh waiting callers but cannot
-replace the active caller or advance the queue early.  The active partner
-and callers already completed or skipped in the run remain ineligible.
-Supplemental intake closes when the first QSO completes, fails, or is
-aborted; later queued QSOs do not reopen it, keeping the run finite.
+replace the active caller, reorder existing waiting callers, or advance the
+queue early.  Queue ownership also suppresses the ordinary Call 1st selector
+for those replies, preventing a new decode from usurping the queued head.
+The active partner and callers already completed in the run remain
+ineligible.  A parked caller is refreshed in place by later directed
+messages, preserving queue order while updating the message used for
+resumption.  Supplemental intake closes when the queue empties or the run is
+disabled, cleared, or explicitly aborted.  Pausing blocks intake until the
+queue is resumed.
+
+== Trusted external caller intake
+
+An explicit roster action from the configured trusted local UDP peer can add
+an Omnilux decode that _WSJT-X_ did not decode itself.  The type-25 request is
+accepted only for an existing enabled, unpaused ordinary-FT8 queue run with
+active or waiting work, and only when the external-decode and external Quick
+Call trust gates are already enabled.  The request is independently parsed as
+a standard initial reply addressed to this station; low-confidence, wrong-dial,
+active, completed, malformed, and overflow callers are rejected.
+
+The model's explicit enqueue operation appends a new caller or refreshes the
+same waiting caller in place.  It never activates or reorders a row and never
+changes the active caller.  The handler does not call message processing,
+station preparation, transmit planning, Auto, Tune, or PTT paths.  A type-26
+acknowledgement reports the exact canonical line, caller, and resulting waiting
+count.  Later activation remains a normal native queue transition under the
+operator's existing settings.
 
 == Normal QSO activation
 
@@ -59,6 +83,13 @@ path signals queue advancement, and advancement is deferred until any
 log dialog has closed.  Saving or canceling that dialog changes
 logging only, not the decision to continue the queue.
 
+Switching from an active queued caller to another waiting caller parks the
+active attempt at the tail instead of closing it.  Its most recent directed
+decode becomes the saved `processMessage()` input, so an `R-xx`, report, or
+initial reply resumes at the corresponding normal FT8 stage.  Report
+transmissions are retained as metadata, while each activation receives a
+fresh bounded retry window.
+
 == Bounded progression
 
 Only one active caller exists and only one standard FT8 waveform is
@@ -67,21 +98,25 @@ Seq and any CQ response selector other than None.  The First, Max Dist,
 Max dB, and Min dB selectors determine which collected caller is first;
 later automatic advancement also requires Auto Seq and an enabled,
 unpaused queue.  Pausing, stopping, or halting transmission preserves
-waiting callers and blocks advancement.  A caller is skipped after
-three unanswered report transmissions, using the same transition to
-the next waiting caller without logging the incomplete QSO.
+waiting callers and blocks advancement.  After three unanswered report
+transmissions, the active attempt is parked at the tail without being
+logged and marked ineligible for automatic selection.  A later decode from
+that caller refreshes its saved message and restores automatic eligibility;
+manual activation is always available.  This gate prevents an unresponsive
+caller from cycling forever.
 
 Before any reply is collected, an unanswered CQ repeats through the
 ordinary Enable Tx and Tx-watchdog behavior.  Collecting one or more
-eligible replies stops CQ transmission and bounds the run by the initial
-batch plus callers heard while the first QSO is active, subject to the
-ten-entry capacity.  Intake closes with that first QSO.  Completion,
-failure, or removal
-consumes an active caller exactly once.  When no waiting caller remains,
-transmission is disabled and the state returns to idle; no transition
-automatically resumes CQ.  Mode, Special Operating Activity, band, or
-dial-frequency changes clear queue metadata while leaving any
-underlying active contact in the ordinary QSO sequencer.  Explicitly
-starting another CQ begins a fresh finite run.  Disabling Queue replies
-detaches the active queue marker and leaves displayed waiting entries
-inert, without interrupting the ordinary QSO.
+eligible replies stops CQ transmission.  The run consists only of that CQ's
+initial batch and subsequent initial callers heard while its queue remains
+active, subject to the ten-entry capacity; it never transmits another CQ on
+its own.  Completion or explicit removal consumes an active caller exactly
+once; parking moves it back to waiting exactly once.  When no automatically
+eligible caller remains, transmission is disabled and no transition
+automatically resumes CQ.  Waiting-to-hear entries may remain visible until
+refreshed, manually activated, cleared, or replaced by a new CQ run.  Mode,
+Special Operating Activity, band, or dial-frequency changes clear queue
+metadata while leaving any underlying active contact in the ordinary QSO
+sequencer.  Explicitly starting another CQ begins a fresh finite run.
+Disabling Queue replies detaches the active queue marker and leaves displayed
+waiting entries inert, without interrupting the ordinary QSO.

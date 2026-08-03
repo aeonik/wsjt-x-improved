@@ -96,14 +96,22 @@ status-bar message reports the overflow.  Repeated decodes from one
 caller in that batch update the caller's details without creating
 another entry.
 
-While the first queued QSO is active, valid initial calls from other stations
+While a queued QSO is active, valid initial calls from other stations
 addressed to your callsign in later receive periods are also appended to
-the same waiting queue.  They are added only after each complete decode
-batch.  Messages from the active partner, non-initial QSO messages, and
-callers already completed in the current run are not added again.  This
-does not make the run endless: late-caller collection closes when the first
-QSO finishes, and later queued QSOs do not reopen it.  _WSJT-X_ does not
-resume CQ automatically.
+the end of the same waiting queue.  They are added only after each complete
+decode batch and cannot replace or move ahead of an existing waiting caller.
+Messages from the active partner, non-initial QSO messages, and callers
+already completed in the current run are not added again.  Collection
+continues during each active QSO in the finite queue run and closes when the
+queue empties.  Pausing the queue blocks collection until it is resumed.
+_WSJT-X_ does not resume CQ automatically.
+
+When the separately patched Omnilux/GridTracker integration is configured,
+clicking an Omnilux-only initial FT8 reply during this managed queue run can
+append that caller too.  _WSJT-X_ validates the trusted local request and adds
+or refreshes only the waiting row.  It does not interrupt the active QSO,
+reorder callers, change frequencies, or change *Auto Seq* or *Enable Tx*.
+Rejected, low-confidence, completed, active, or overflow callers are not added.
 
 If a receive period contains no valid reply, CQ transmission repeats
 normally while *Enable Tx* remains active, subject to the existing Tx
@@ -121,14 +129,17 @@ queue unless the queue is paused.  If *Auto Seq* is disabled, the queue
 can collect callers but does not activate or advance them automatically.
 
 Open the *Caller Queue* dock from the *View* menu.  Its columns show
-callsign, grid, S/N, frequency offset, and age; the caller in the
-active QSO is highlighted separately from waiting callers.  The
-following controls are available:
+callsign, grid, S/N, frequency offset, age, and resumable state; the caller
+in the active QSO is highlighted separately from waiting callers.  The state
+also shows how many report transmissions have been attempted.  The following
+controls are available:
 
 * Double-click a waiting caller, or select it and press *Enter*, to
   activate it.  If another queued QSO is active, _WSJT-X_ asks before
-  aborting it and switching callers.  Activation is held while the
-  logging window is open.
+  parking that attempt at the end of the queue and switching callers.
+  The parked entry retains its latest decoded message and report-attempt
+  count, so activating it later resumes through the normal FT8 sequencer.
+  Activation is held while the logging window is open.
 
 * Alt-double-click a waiting caller, or choose *Move to Top* from its
   context menu, to move it to the head of the waiting queue.
@@ -150,8 +161,11 @@ following controls are available:
 When the normal logging workflow closes, the next caller is activated
 whether you saved or canceled the log entry; logging policy and queue
 advancement are independent.  If a caller does not answer three
-report transmissions, that caller is skipped without being logged and
-the queue can advance to the next waiting caller.
+report transmissions, that incomplete attempt is not logged.  It is parked
+as *Waiting to hear* while the queue advances to other callers.  It cannot
+cycle automatically forever: another valid decode from that station makes
+it eligible for a fresh three-report attempt, or you can activate it manually
+at any time.
 
 Waiting callers are cleared when you leave FT8, enable a Special
 Operating Activity, or change band or dial frequency.  An active QSO
@@ -162,9 +176,10 @@ discards callers left from the old run.  Disabling *Queue replies*
 stops collection and automatic advancement but does not interrupt the
 current QSO; existing waiting entries remain visible and inert.
 
-The queue is finite: after the last queued QSO, *Enable Tx* is turned
-off and _WSJT-X_ does not resume calling CQ.  The operator must
-explicitly enable transmission to start another CQ cycle.
+The queue is finite: after the last automatically eligible QSO, *Enable Tx*
+is turned off and _WSJT-X_ does not resume calling CQ.  A *Waiting to hear*
+entry may remain visible for manual resumption or a later decode.  The
+operator must explicitly enable transmission to start another CQ cycle.
 
 [[CONTEST_MSGS]]
 === Contest Messages

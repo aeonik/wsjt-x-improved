@@ -151,7 +151,7 @@ private Q_SLOTS:
     QCOMPARE (waitingCallsigns (model),
               QStringList ({"W8AAA", "K9BBB", "N4CCC"}));
     QCOMPARE (model.rowCount (), 3);
-    QCOMPARE (model.columnCount (), 5);
+    QCOMPARE (model.columnCount (), 6);
     QVERIFY (StandardCallerQueueModel::State::WaitingForSelection
              == model.state ());
     QVERIFY (!model.isCollectingReplies ());
@@ -169,6 +169,9 @@ private Q_SLOTS:
     QCOMPARE (model.headerData (0, Qt::Horizontal).toString (),
               QString {"Callsign"});
     QCOMPARE (model.headerData (4, Qt::Horizontal).toString (), QString {"Age"});
+    QCOMPARE (model.headerData (5, Qt::Horizontal).toString (), QString {"State"});
+    QCOMPARE (model.data (model.index (0, StandardCallerQueueModel::StatusColumn))
+              .toString (), QString {"Waiting"});
 
     auto const typed = model.data (model.index (1, 0),
                                    StandardCallerQueueModel::CallerRole)
@@ -485,6 +488,154 @@ private Q_SLOTS:
     QCOMPARE (model.waitingCallers ().first ().snr, -5);
     QVERIFY (!model.isCollectingReplies ());
     QVERIFY (StandardCallerQueueModel::State::QsoActive == model.state ());
+  }
+
+  void explicitCallerCanBeAddedWhileAnotherQueuedQsoIsActive ()
+  {
+    StandardCallerQueueModel model {2};
+    startCollection (model);
+    collect (model, caller ("W8AAA", "EN81", -12, 742));
+    model.commitReplyBatch (true, true);
+
+    QVERIFY (model.hasActiveCaller ());
+    QCOMPARE (model.activeCaller ()->callsign, QString {"W8AAA"});
+    QVERIFY (StandardCallerQueueModel::CandidateDisposition::Collected
+             == model.enqueueCaller (caller ("K9BBB", "EN62", -18, 1310)));
+    QCOMPARE (model.activeCaller ()->callsign, QString {"W8AAA"});
+    QCOMPARE (waitingCallsigns (model), QStringList ({"K9BBB"}));
+    QVERIFY (StandardCallerQueueModel::State::QsoActive == model.state ());
+
+    QVERIFY (StandardCallerQueueModel::CandidateDisposition::UpdatedCandidate
+             == model.enqueueCaller (caller ("K9BBB", "EN63", -5, 1400, 15)));
+    QCOMPARE (model.waitingCallers ().first ().grid, QString {"EN63"});
+    QCOMPARE (model.waitingCallers ().first ().snr, -5);
+    QVERIFY (StandardCallerQueueModel::CandidateDisposition::ActiveCaller
+             == model.enqueueCaller (caller ("W8AAA")));
+
+    QVERIFY (StandardCallerQueueModel::CandidateDisposition::Collected
+             == model.enqueueCaller (caller ("N4CCC")));
+    QVERIFY (StandardCallerQueueModel::CandidateDisposition::QueueFull
+             == model.enqueueCaller (caller ("W1DDD")));
+    QCOMPARE (model.activeCaller ()->callsign, QString {"W8AAA"});
+    QCOMPARE (waitingCallsigns (model), QStringList ({"K9BBB", "N4CCC"}));
+  }
+
+  void successiveQueuedQsosAppendLateCallersWithoutReordering ()
+  {
+    StandardCallerQueueModel model;
+    startCollection (model);
+    collect (model, caller ("W8AAA"));
+    collect (model, caller ("K9BBB"));
+    model.commitReplyBatch (true, true);
+
+    QVERIFY (model.beginReplyCollection ());
+    collect (model, caller ("N4CCC", "EM73", -7, 2184, 15));
+    model.commitReplyBatch (false, true);
+    QCOMPARE (model.activeCaller ()->callsign, QString {"W8AAA"});
+    QCOMPARE (waitingCallsigns (model), QStringList ({"K9BBB", "N4CCC"}));
+
+    QVERIFY (model.markAwaitingLoggingCompletion ());
+    QVERIFY (!model.completeActiveCaller (false));
+    QVERIFY (model.activateHead ());
+    QCOMPARE (model.activeCaller ()->callsign, QString {"K9BBB"});
+
+    QVERIFY (model.beginReplyCollection ());
+    collect (model, caller ("W1DDD", "FN31", -11, 1650, 30));
+    model.commitReplyBatch (false, true);
+    QCOMPARE (model.activeCaller ()->callsign, QString {"K9BBB"});
+    QCOMPARE (waitingCallsigns (model), QStringList ({"N4CCC", "W1DDD"}));
+
+    QVERIFY (model.markAwaitingLoggingCompletion ());
+    QVERIFY (!model.completeActiveCaller (false));
+    QVERIFY (model.activateHead ());
+    QCOMPARE (model.activeCaller ()->callsign, QString {"N4CCC"});
+    QCOMPARE (waitingCallsigns (model), QStringList ({"W1DDD"}));
+  }
+
+  void manualSwitchParksAttemptAtTailAndPreservesLatestState ()
+  {
+    StandardCallerQueueModel model;
+    startCollection (model);
+    collect (model, caller ("W8AAA", "EN81", -12, 742));
+    collect (model, caller ("K9BBB"));
+    collect (model, caller ("N4CCC"));
+    model.commitReplyBatch (true, true);
+
+    model.noteActiveReportTransmission ();
+    model.noteActiveReportTransmission ();
+    model.noteActiveReportTransmission ();
+    QCOMPARE (model.activeCaller ()->report_transmissions, 3);
+    QVERIFY (model.parkActiveCaller (false));
+    QVERIFY (!model.hasActiveCaller ());
+    QCOMPARE (waitingCallsigns (model),
+              QStringList ({"K9BBB", "N4CCC", "W8AAA"}));
+    QVERIFY (QueuedCaller::ResumeState::Parked
+             == model.waitingCallers ().last ().resume_state);
+    QVERIFY (model.waitingCallers ().last ().automatic_selection);
+    QCOMPARE (model.waitingCallers ().last ().report_transmissions, 3);
+    QVERIFY (model.data (model.index (2, StandardCallerQueueModel::StatusColumn))
+             .toString ().contains ("report x3"));
+
+    auto response = caller ("W8AAA", "EN81", -8, 745, 30);
+    response.raw_message = "KG7QVK W8AAA R-08";
+    QVERIFY (model.refreshCaller (response));
+    QCOMPARE (waitingCallsigns (model),
+              QStringList ({"K9BBB", "N4CCC", "W8AAA"}));
+    QCOMPARE (model.waitingCallers ().last ().raw_message,
+              QString {"KG7QVK W8AAA R-08"});
+    QCOMPARE (model.waitingCallers ().last ().report_transmissions, 3);
+
+    QVERIFY (model.activateHead ());
+    QCOMPARE (model.activeCaller ()->callsign, QString {"K9BBB"});
+    QVERIFY (model.markAwaitingLoggingCompletion ());
+    QVERIFY (!model.completeActiveCaller (false));
+    QVERIFY (model.activateHead ());
+    QCOMPARE (model.activeCaller ()->callsign, QString {"N4CCC"});
+    QVERIFY (model.markAwaitingLoggingCompletion ());
+    QVERIFY (!model.completeActiveCaller (false));
+    QVERIFY (model.activateHead ());
+    QCOMPARE (model.activeCaller ()->callsign, QString {"W8AAA"});
+    QCOMPARE (model.activeCaller ()->raw_message,
+              QString {"KG7QVK W8AAA R-08"});
+  }
+
+  void timedOutAttemptWaitsForFreshDecodeBeforeAutomaticRetry ()
+  {
+    StandardCallerQueueModel model;
+    startCollection (model);
+    collect (model, caller ("W8AAA"));
+    collect (model, caller ("K9BBB"));
+    model.commitReplyBatch (true, true);
+    model.noteActiveReportTransmission ();
+    model.noteActiveReportTransmission ();
+    model.noteActiveReportTransmission ();
+
+    QVERIFY (model.parkActiveCaller (true));
+    QCOMPARE (waitingCallsigns (model), QStringList ({"K9BBB", "W8AAA"}));
+    QVERIFY (QueuedCaller::ResumeState::WaitingToHear
+             == model.waitingCallers ().last ().resume_state);
+    QVERIFY (!model.waitingCallers ().last ().automatic_selection);
+
+    QVERIFY (model.activateHead ());
+    QCOMPARE (model.activeCaller ()->callsign, QString {"K9BBB"});
+    QVERIFY (model.markAwaitingLoggingCompletion ());
+    QVERIFY (!model.completeActiveCaller (false));
+    QCOMPARE (waitingCallsigns (model), QStringList ({"W8AAA"}));
+    QVERIFY (!model.activateHead ()); // Do not cycle an unresponsive caller.
+
+    auto response = caller ("W8AAA", "EN82", -6, 1010, 45);
+    response.raw_message = "KG7QVK W8AAA -06";
+    QVERIFY (model.refreshCaller (response));
+    QVERIFY (QueuedCaller::ResumeState::Parked
+             == model.waitingCallers ().first ().resume_state);
+    QVERIFY (model.waitingCallers ().first ().automatic_selection);
+    QCOMPARE (model.waitingCallers ().first ().report_transmissions, 3);
+    QVERIFY (model.beginReplyCollection ());
+    auto const resumed = model.commitReplyBatch (true, true);
+    QVERIFY (resumed.activated);
+    QCOMPARE (model.activeCaller ()->callsign, QString {"W8AAA"});
+    QCOMPARE (model.activeCaller ()->raw_message,
+              QString {"KG7QVK W8AAA -06"});
   }
 
   void lateCallerBatchPreservesLoggingBarrier ()

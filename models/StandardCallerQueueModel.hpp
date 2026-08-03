@@ -26,6 +26,13 @@ bool isEligibleStandardCallerReply (StandardCallerReplyEligibility const&);
 
 struct QueuedCaller
 {
+  enum class ResumeState
+  {
+    Fresh,
+    Parked,
+    WaitingToHear
+  };
+
   QString callsign;
   QString grid;
   QString raw_message;
@@ -36,6 +43,9 @@ struct QueuedCaller
   float delta_time {0.f};
 
   bool caller_tx_even {false};
+  bool automatic_selection {true};
+  ResumeState resume_state {ResumeState::Fresh};
+  int report_transmissions {0};
 
   QDateTime first_heard_utc;
   QDateTime last_heard_utc;
@@ -56,6 +66,7 @@ public:
     SnrColumn,
     DfColumn,
     AgeColumn,
+    StatusColumn,
     ColumnCount
   };
 
@@ -71,7 +82,10 @@ public:
     CallerTxEvenRole,
     FirstHeardRole,
     LastHeardRole,
-    RawMessageRole
+    RawMessageRole,
+    ResumeStateRole,
+    AutomaticSelectionRole,
+    ReportTransmissionsRole
   };
 
   enum class State
@@ -92,7 +106,8 @@ public:
     Ineligible,
     InvalidCallsign,
     ActiveCaller,
-    ClosedCaller
+    ClosedCaller,
+    QueueFull
   };
 
   enum class ReplyOrdering
@@ -151,6 +166,7 @@ public:
   bool beginReplyCollection ();
   CandidateDisposition collectCandidate (
       QueuedCaller const&, StandardCallerReplyEligibility const&);
+  CandidateDisposition enqueueCaller (QueuedCaller const&);
   BatchResult commitReplyBatch (
       bool automatic_initial_selection_enabled,
       bool auto_seq_enabled,
@@ -164,6 +180,9 @@ public:
   bool markAwaitingLoggingCompletion ();
   bool completeActiveCaller (bool auto_advance);
   bool skipActiveCaller (bool auto_advance);
+  bool parkActiveCaller (bool wait_for_fresh_decode);
+  bool refreshCaller (QueuedCaller const&);
+  void noteActiveReportTransmission ();
 
   bool moveToTop (int row);
   bool moveToTop (QString const& callsign);
@@ -198,6 +217,7 @@ private:
   static void updateCaller (QueuedCaller& target,
                             QueuedCaller const& newest);
   static QString ageText (QueuedCaller const&, QDateTime const& now);
+  static QString statusText (QueuedCaller const&, bool active);
 
   int m_capacity;
   QList<QueuedCaller> m_waiting;
