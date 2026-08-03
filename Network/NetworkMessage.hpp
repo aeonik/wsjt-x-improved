@@ -682,6 +682,75 @@
  *      advanced the same active QSO. The final three fields are proof of the
  *      operator authority and partner observed before processing; a sender
  *      must treat any mismatch or missing acknowledgement as failure.
+ *
+ * ExternalRxFrequency In 24                    quint32
+ *                         Id (exact target)      utf8
+ *                         Expected Dial (Hz)     quint64
+ *                         Expected Mode          utf8
+ *                         Requested Rx DF        quint32
+ *
+ *      Applies one operator-selected receive offset without selecting a call,
+ *      generating messages, changing dial/mode/Tx DF, or enabling transmit.
+ *      The configured peer, exact target Id, current dial, and current mode
+ *      must match. The request is ignored while transmitting, tuning, keyed,
+ *      or preparing transmission, and the requested offset must fit the
+ *      active mode's receive control range.
+ *
+ * ExternalQueueCaller In 25                   quint32
+ *                         Id (exact target)    utf8
+ *                         Action Id             utf8
+ *                         Source                utf8
+ *                         Dial Frequency (Hz)   quint64
+ *                         Protocol Mode         utf8
+ *                         UTC Slot Epoch (ms)   quint64
+ *                         SNR                   qint32
+ *                         Delta Time (s)        double
+ *                         Delta Frequency (Hz)  quint32
+ *                         Mode Marker           utf8
+ *                         Message               utf8
+ *                         Low Confidence        bool
+ *
+ * ExternalQueueCallerAck Out 26               quint32
+ *                         Id (unique key)       utf8
+ *                         Action Id             utf8
+ *                         Accepted              bool
+ *                         Reason                utf8
+ *                         Dial Frequency (Hz)   quint64
+ *                         Protocol Mode         utf8
+ *                         Canonical Line        utf8
+ *                         Displayed             bool
+ *                         Logged                bool
+ *                         Callsign              utf8
+ *                         Waiting Count         quint32
+ *
+ *      An explicit trusted-local roster action may add or refresh one caller
+ *      in an already-active standard FT8 caller queue. This operation cannot
+ *      activate a caller, replace the active QSO, change station state, enable
+ *      transmission, or assert PTT. The acknowledgement proves the exact row,
+ *      caller, and resulting waiting count.
+ *
+ * ExternalRxPassband In 27                    quint32
+ *                         Id (exact target)      utf8
+ *                         Action Id              utf8
+ *                         Expected Rx Dial (Hz)  quint64
+ *                         Expected Mode          utf8
+ *                         Target RF (Hz)         quint64
+ *                         Requested Rx DF        quint32
+ *
+ * ExternalRxPassbandAck Out 28                quint32
+ *                         Id (unique key)        utf8
+ *                         Action Id              utf8
+ *                         Accepted               bool
+ *                         Reason                 utf8
+ *                         Applied Rx Dial (Hz)   quint64
+ *                         Protocol Mode          utf8
+ *                         Applied Rx DF          quint32
+ *                         Preserved Tx Dial (Hz) quint64
+ *
+ *      Requests one receive-only split-VFO move for a trusted local roster
+ *      selection. Target RF is absolute, so a row decoded before an earlier
+ *      receive move remains usable. WSJT-X preserves the Tx VFO and reports
+ *      the realized Rx offset before the sender changes receiver filters.
  */
 
 #include <QDataStream>
@@ -721,6 +790,11 @@ namespace NetworkMessage
       ExternalReplyAck,
       ExternalQsoContinuation,
       ExternalQsoContinuationAck,
+      ExternalRxFrequency,
+      ExternalQueueCaller,
+      ExternalQueueCallerAck,
+      ExternalRxPassband,
+      ExternalRxPassbandAck,
       maximum_message_type_     // ONLY add new message types
                                 // immediately before here
     };

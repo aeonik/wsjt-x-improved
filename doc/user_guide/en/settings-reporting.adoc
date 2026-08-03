@@ -27,3 +27,16 @@ Programs like _JTAlert_ use the _UDP Server_ feature to obtain
 information about running _WSJT-X_ instances.  If you are using
 _JTAlert_ to control _WSJT-X_, be sure to check the
 *Accept UDP requests* box.
+
+*Accept trusted external decodes (local only)* enables the separately
+guarded loopback integration used by an external receive/roster application.
+The configured UDP server must be on the same computer.
+
+*Center Rx passband for trusted external selections* allows a compatible
+roster action to move only the receive VFO so the selected absolute signal
+frequency lands at the requested audio offset.  It is accepted only in
+ordinary FT8 while monitoring, with *Rig* split active and no transmit
+activity pending.  The transmit VFO is preserved.  A compatible GridTracker
+waits for WSJT-X to confirm the realized dial and audio offset before it
+narrows the receiver filter.  Clearing this option leaves the existing
+receive-frequency behavior unchanged.

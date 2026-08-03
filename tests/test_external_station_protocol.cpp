@@ -7,6 +7,8 @@
 #include "Network/MessageClient.hpp"
 #include "Network/NetworkMessage.hpp"
 #include "Network/ExternalDecodePolicy.hpp"
+#include "Network/ExternalRxFrequencyPolicy.hpp"
+#include "Network/CenteredRxPassbandPolicy.hpp"
 
 class TestExternalStationProtocol final
   : public QObject
@@ -76,6 +78,177 @@ private Q_SLOTS:
     QVERIFY (!may_adopt_existing_native_row (false, false, false));
     QVERIFY (!may_adopt_existing_native_row (true, true, false));
     QVERIFY (!may_adopt_existing_native_row (true, false, true));
+  }
+
+  void externalModeSwitchPreservesOperatorPreferences ()
+  {
+    using ExternalDecodePolicy::may_restore_operator_mode_preferences;
+
+    QVERIFY (may_restore_operator_mode_preferences (false));
+    QVERIFY (!may_restore_operator_mode_preferences (true));
+  }
+
+  void externalReceiveOffsetUsesTargetModeRange ()
+  {
+    using ExternalDecodePolicy::receive_offset_is_valid_for_mode;
+
+    QVERIFY (receive_offset_is_valid_for_mode ("JT65", 202));
+    QVERIFY (receive_offset_is_valid_for_mode ("JT65", 5000));
+    QVERIFY (!receive_offset_is_valid_for_mode ("JT65", 199));
+    QVERIFY (!receive_offset_is_valid_for_mode ("JT65", 5001));
+    QVERIFY (receive_offset_is_valid_for_mode ("MSK144", 1400));
+    QVERIFY (receive_offset_is_valid_for_mode ("MSK144", 1600));
+    QVERIFY (!receive_offset_is_valid_for_mode ("MSK144", 1399));
+    QVERIFY (!receive_offset_is_valid_for_mode ("MSK144", 1601));
+  }
+
+  void externalRxFrequencyPolicyIsPassiveAndContextBound ()
+  {
+    using ExternalRxFrequencyPolicy::context_matches;
+    using ExternalRxFrequencyPolicy::offset_is_in_range;
+    using ExternalRxFrequencyPolicy::station_is_safe;
+
+    QVERIFY (context_matches (14074000, "FT8", 14074000, "FT8"));
+    QVERIFY (!context_matches (14074000, "FT8", 14080000, "FT8"));
+    QVERIFY (!context_matches (14074000, "FT8", 14074000, "FT4"));
+    QVERIFY (station_is_safe (false, false, false, false));
+    QVERIFY (!station_is_safe (true, false, false, false));
+    QVERIFY (!station_is_safe (false, true, false, false));
+    QVERIFY (!station_is_safe (false, false, true, false));
+    QVERIFY (!station_is_safe (false, false, false, true));
+    QVERIFY (offset_is_in_range (1644, 200, 5000));
+    QVERIFY (!offset_is_in_range (199, 200, 5000));
+    QVERIFY (!offset_is_in_range (5001, 200, 5000));
+  }
+
+  void externalRxFrequencyUsesTrustedLocalPath ()
+  {
+    QCOMPARE (static_cast<int> (NetworkMessage::ExternalRxFrequency), 24);
+
+    QUdpSocket server;
+    QVERIFY (server.bind (QHostAddress {QHostAddress::LocalHost}, quint16 {0}));
+    MessageClient client {
+      "WSJT-X", "test", "test", "127.0.0.1", server.localPort (), {}, 1};
+    client.enable_external_decodes (true);
+    QSignalSpy frequency_spy {&client, &MessageClient::external_rx_frequency};
+
+    QTRY_VERIFY (server.hasPendingDatagrams ());
+    QHostAddress client_address;
+    quint16 client_port {0};
+    auto heartbeat = readDatagram (server, client_address, client_port);
+    NetworkMessage::Reader heartbeat_reader {heartbeat};
+    QCOMPARE (heartbeat_reader.type (), NetworkMessage::Heartbeat);
+
+    QByteArray request;
+    NetworkMessage::Builder out {
+      &request, NetworkMessage::ExternalRxFrequency, "WSJT-X", 3};
+    out << quint64 {14074000} << QByteArray {"FT8"} << quint32 {1644};
+    QCOMPARE (server.writeDatagram (request, client_address, client_port)
+              , qint64 {request.size ()});
+
+    QTRY_COMPARE (frequency_spy.size (), 1);
+    auto const arguments = frequency_spy.takeFirst ();
+    QCOMPARE (arguments.at (0).toULongLong (), qulonglong {14074000});
+    QCOMPARE (arguments.at (1).toString (), QString {"FT8"});
+    QCOMPARE (arguments.at (2).toUInt (), quint32 {1644});
+
+    client.enable (true);
+    client.enable_external_decodes (false);
+    QByteArray disabled_request;
+    NetworkMessage::Builder disabled_out {
+      &disabled_request, NetworkMessage::ExternalRxFrequency, "WSJT-X", 3};
+    disabled_out << quint64 {14074000} << QByteArray {"FT8"} << quint32 {1700};
+    QCOMPARE (server.writeDatagram (
+                disabled_request, client_address, client_port)
+              , qint64 {disabled_request.size ()});
+    QTest::qWait (50);
+    QCOMPARE (frequency_spy.size (), 0);
+  }
+
+  void centeredRxPassbandPolicyPreservesAbsoluteTarget ()
+  {
+    using CenteredRxPassbandPolicy::Plan;
+    using CenteredRxPassbandPolicy::make_plan;
+    using CenteredRxPassbandPolicy::realized_df;
+    using CenteredRxPassbandPolicy::station_is_ready;
+
+    Plan plan;
+    QVERIFY (make_plan (14074000, 14076300, 1500, 200, 5000, &plan));
+    QCOMPARE (plan.target_frequency, quint64 {14076300});
+    QCOMPARE (plan.rx_dial_frequency, quint64 {14074800});
+    QCOMPARE (plan.rx_df, quint32 {1500});
+    QCOMPARE (plan.rx_dial_frequency + plan.rx_df, plan.target_frequency);
+
+    quint32 realized {0};
+    QVERIFY (realized_df (plan.target_frequency, 14074810, 200, 5000, &realized));
+    QCOMPARE (realized, quint32 {1490});
+    QVERIFY (!make_plan (14074000, 14100000, 1500, 200, 5000, &plan));
+    QVERIFY (!make_plan (14074000, 14076300, 199, 200, 5000, &plan));
+    QVERIFY (station_is_ready (true, true, true, true, 14074000));
+    QVERIFY (!station_is_ready (true, true, true, false, 14074000));
+    QVERIFY (!station_is_ready (true, true, true, true, 0));
+  }
+
+  void centeredRxPassbandAndAckUseTrustedLocalWirePath ()
+  {
+    QCOMPARE (static_cast<int> (NetworkMessage::ExternalRxPassband), 27);
+    QCOMPARE (static_cast<int> (NetworkMessage::ExternalRxPassbandAck), 28);
+
+    QUdpSocket server;
+    QVERIFY (server.bind (QHostAddress {QHostAddress::LocalHost}, quint16 {0}));
+    MessageClient client {
+      "WSJT-X", "test", "test", "127.0.0.1", server.localPort (), {}, 1};
+    client.enable_external_decodes (true);
+    QSignalSpy passband_spy {&client, &MessageClient::external_rx_passband};
+
+    QTRY_VERIFY (server.hasPendingDatagrams ());
+    QHostAddress client_address;
+    quint16 client_port {0};
+    auto heartbeat = readDatagram (server, client_address, client_port);
+    NetworkMessage::Reader heartbeat_reader {heartbeat};
+    QCOMPARE (heartbeat_reader.type (), NetworkMessage::Heartbeat);
+
+    QByteArray request;
+    NetworkMessage::Builder out {
+      &request, NetworkMessage::ExternalRxPassband, "WSJT-X", 3};
+    out << QByteArray {"center-rx-1"} << quint64 {14074000}
+        << QByteArray {"FT8"} << quint64 {14076300} << quint32 {1500};
+    QCOMPARE (server.writeDatagram (request, client_address, client_port)
+              , qint64 {request.size ()});
+
+    QTRY_COMPARE (passband_spy.size (), 1);
+    auto const arguments = passband_spy.takeFirst ();
+    QCOMPARE (arguments.at (0).toString (), QString {"center-rx-1"});
+    QCOMPARE (arguments.at (1).toULongLong (), qulonglong {14074000});
+    QCOMPARE (arguments.at (2).toString (), QString {"FT8"});
+    QCOMPARE (arguments.at (3).toULongLong (), qulonglong {14076300});
+    QCOMPARE (arguments.at (4).toUInt (), quint32 {1500});
+
+    client.external_rx_passband_ack (
+      "center-rx-1", true, {}, 14074800, "FT8", 1500, 14074000);
+    QTRY_VERIFY (server.hasPendingDatagrams ());
+    QHostAddress ack_sender;
+    quint16 ack_port {0};
+    auto ack = readDatagram (server, ack_sender, ack_port);
+    NetworkMessage::Reader ack_reader {ack};
+    QCOMPARE (ack_reader.type (), NetworkMessage::ExternalRxPassbandAck);
+    QCOMPARE (ack_reader.id (), QString {"WSJT-X"});
+    QByteArray action_id;
+    bool accepted {false};
+    QByteArray reason;
+    quint64 applied_rx_dial {0};
+    QByteArray protocol_mode;
+    quint32 applied_rx_df {0};
+    quint64 preserved_tx_dial {0};
+    ack_reader >> action_id >> accepted >> reason >> applied_rx_dial
+               >> protocol_mode >> applied_rx_df >> preserved_tx_dial;
+    QCOMPARE (ack_reader.status (), QDataStream::Ok);
+    QCOMPARE (action_id, QByteArray {"center-rx-1"});
+    QCOMPARE (accepted, true);
+    QCOMPARE (applied_rx_dial, quint64 {14074800});
+    QCOMPARE (protocol_mode, QByteArray {"FT8"});
+    QCOMPARE (applied_rx_df, quint32 {1500});
+    QCOMPARE (preserved_tx_dial, quint64 {14074000});
   }
 
   void externalTxPlanAndAckWireOrder ()
@@ -296,6 +469,101 @@ private Q_SLOTS:
     QCOMPARE (tx_enabled, true);
     QCOMPARE (auto_sequence_enabled, true);
     QCOMPARE (active_dx_call, QByteArray {"R7RBE"});
+  }
+
+  void externalQueueCallerAndAckUseTrustedLocalWirePath ()
+  {
+    QCOMPARE (static_cast<int> (NetworkMessage::ExternalQueueCaller), 25);
+    QCOMPARE (static_cast<int> (NetworkMessage::ExternalQueueCallerAck), 26);
+
+    QUdpSocket server;
+    QVERIFY (server.bind (QHostAddress {QHostAddress::LocalHost}, quint16 {0}));
+    MessageClient client {
+      "WSJT-X", "test", "test", "127.0.0.1", server.localPort (), {}, 1};
+    client.enable_external_decodes (true);
+    QSignalSpy queue_spy {&client, &MessageClient::external_queue_caller};
+
+    QTRY_VERIFY (server.hasPendingDatagrams ());
+    QHostAddress client_address;
+    quint16 client_port {0};
+    auto heartbeat = readDatagram (server, client_address, client_port);
+    NetworkMessage::Reader heartbeat_reader {heartbeat};
+    QCOMPARE (heartbeat_reader.type (), NetworkMessage::Heartbeat);
+
+    QByteArray request;
+    NetworkMessage::Builder out {
+      &request, NetworkMessage::ExternalQueueCaller, "WSJT-X", 3};
+    out << QByteArray {"c74f4860-7063-4e90-92ea-685598cb6d67"}
+        << QByteArray {"Omnilux GridTracker"} << quint64 {14074000}
+        << QByteArray {"FT8"} << quint64 {1785592800000}
+        << qint32 {-17} << double {.3} << quint32 {1742}
+        << QByteArray {"~"} << QByteArray {"KG7QVK VK3AAA QF22"}
+        << false;
+    QCOMPARE (server.writeDatagram (request, client_address, client_port)
+              , qint64 {request.size ()});
+
+    QTRY_COMPARE (queue_spy.size (), 1);
+    auto const arguments = queue_spy.takeFirst ();
+    QCOMPARE (arguments.at (0).toString ()
+              , QString {"c74f4860-7063-4e90-92ea-685598cb6d67"});
+    QCOMPARE (arguments.at (1).toString (), QString {"Omnilux GridTracker"});
+    QCOMPARE (arguments.at (2).toULongLong (), qulonglong {14074000});
+    QCOMPARE (arguments.at (3).toString (), QString {"FT8"});
+    QCOMPARE (arguments.at (4).toULongLong (), qulonglong {1785592800000});
+    QCOMPARE (arguments.at (5).toInt (), -17);
+    QCOMPARE (arguments.at (6).toDouble (), .3);
+    QCOMPARE (arguments.at (7).toUInt (), quint32 {1742});
+    QCOMPARE (arguments.at (8).toString (), QString {"~"});
+    QCOMPARE (arguments.at (9).toString (), QString {"KG7QVK VK3AAA QF22"});
+    QCOMPARE (arguments.at (10).toBool (), false);
+
+    client.external_queue_caller_ack (
+      "c74f4860-7063-4e90-92ea-685598cb6d67", true, {}, 14074000, "FT8"
+      , "100000 -17  0.3 1742 ~  KG7QVK VK3AAA QF22"
+      , true, true, "VK3AAA", 3);
+    QTRY_VERIFY (server.hasPendingDatagrams ());
+    QHostAddress ack_sender;
+    quint16 ack_port {0};
+    auto ack = readDatagram (server, ack_sender, ack_port);
+    QCOMPARE (ack_sender, client_address);
+    QCOMPARE (ack_port, client_port);
+
+    NetworkMessage::Reader ack_reader {ack};
+    QCOMPARE (ack_reader.type (), NetworkMessage::ExternalQueueCallerAck);
+    QCOMPARE (ack_reader.id (), QString {"WSJT-X"});
+    QByteArray action_id;
+    bool accepted {false};
+    QByteArray reason;
+    quint64 dial_frequency {0};
+    QByteArray protocol_mode;
+    QByteArray canonical_line;
+    bool displayed {false};
+    bool logged {false};
+    QByteArray callsign;
+    quint32 waiting_count {0};
+    ack_reader >> action_id >> accepted >> reason >> dial_frequency
+               >> protocol_mode >> canonical_line >> displayed >> logged
+               >> callsign >> waiting_count;
+    QCOMPARE (ack_reader.status (), QDataStream::Ok);
+    QCOMPARE (action_id
+              , QByteArray {"c74f4860-7063-4e90-92ea-685598cb6d67"});
+    QCOMPARE (accepted, true);
+    QCOMPARE (reason, QByteArray {});
+    QCOMPARE (dial_frequency, quint64 {14074000});
+    QCOMPARE (protocol_mode, QByteArray {"FT8"});
+    QCOMPARE (canonical_line
+              , QByteArray {"100000 -17  0.3 1742 ~  KG7QVK VK3AAA QF22"});
+    QCOMPARE (displayed, true);
+    QCOMPARE (logged, true);
+    QCOMPARE (callsign, QByteArray {"VK3AAA"});
+    QCOMPARE (waiting_count, quint32 {3});
+
+    client.enable (true);
+    client.enable_external_decodes (false);
+    QCOMPARE (server.writeDatagram (request, client_address, client_port)
+              , qint64 {request.size ()});
+    QTest::qWait (50);
+    QCOMPARE (queue_spy.size (), 0);
   }
 
 private:

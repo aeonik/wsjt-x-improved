@@ -93,6 +93,15 @@ public:
                                    , QString const& protocol_mode, QString const& canonical_line
                                    , bool displayed, bool logged
                                    , bool quick_call_authorized);
+  Q_SLOT void external_queue_caller_ack (
+    QString const& action_id, bool accepted, QString const& reason
+    , Frequency dial_frequency, QString const& protocol_mode
+    , QString const& canonical_line, bool displayed, bool logged
+    , QString const& callsign, quint32 waiting_count);
+  Q_SLOT void external_rx_passband_ack (
+    QString const& action_id, bool accepted, QString const& reason
+    , Frequency applied_rx_dial, QString const& protocol_mode
+    , quint32 applied_rx_df, Frequency preserved_tx_dial);
   Q_SLOT void external_tx_plan_ack (QString const& action_id, bool accepted
                                     , QString const& reason, Frequency dial_frequency
                                     , QString const& protocol_mode, quint32 applied_rx_df
@@ -167,6 +176,15 @@ public:
                                  , bool quick_call_requested
                                  , bool station_prepare_requested);
 
+  // An explicit trusted-local roster action may append one caller to an
+  // already-active standard FT8 queue without touching the active QSO or TX.
+  Q_SIGNAL void external_queue_caller (
+    QString const& action_id, QString const& source
+    , Frequency dial_frequency, QString const& protocol_mode
+    , quint64 slot_epoch_ms, qint32 snr, double delta_time
+    , quint32 delta_frequency, QString const& mode_marker
+    , QString const& message, bool low_confidence);
+
   // A live external Quick Call may separately request a Tx DF. MainWindow
   // validates the prepared receive state and keeps this operation passive.
   Q_SIGNAL void external_tx_plan (QString const& action_id
@@ -182,6 +200,19 @@ public:
     , quint64 slot_epoch_ms, qint32 snr, double delta_time
     , quint32 delta_frequency, QString const& mode_marker
     , QString const& message, bool low_confidence);
+
+  // A trusted local peer may request one passive Rx offset while proving the
+  // dial and mode context it expects. This signal carries no call or TX data.
+  Q_SIGNAL void external_rx_frequency (
+    Frequency expected_dial_frequency, QString const& expected_mode
+    , quint32 requested_rx_df);
+
+  // A trusted local peer may request that split Rx be moved so an absolute
+  // target RF lands at a chosen audio offset. MainWindow preserves Tx.
+  Q_SIGNAL void external_rx_passband (
+    QString const& action_id, Frequency expected_rx_dial
+    , QString const& expected_mode, Frequency target_frequency
+    , quint32 requested_rx_df);
 
   // this signal is emitted when network errors occur or if a host
   // lookup fails
