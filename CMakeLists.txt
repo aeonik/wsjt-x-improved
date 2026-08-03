@@ -203,6 +203,7 @@ set (wsjt_qt_CXXSRCS
   GetUserId.cpp
   Audio/AudioDevice.cpp
   Transceiver/Transceiver.cpp
+  Transceiver/AlcGainController.cpp
   Transceiver/TransceiverBase.cpp
   Transceiver/EmulateSplitTransceiver.cpp
   Transceiver/TransceiverFactory.cpp

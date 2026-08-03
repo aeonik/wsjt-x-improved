@@ -148,6 +148,8 @@ public:
   QString voicesPath() const;
   bool PWR_and_SWR() const;
   bool check_SWR() const;
+  bool auto_reduce_tx_gain_on_alc () const;
+  int alc_threshold () const;
 
   void setEU_VHF_Contest();
   QFont text_font () const;
@@ -233,6 +235,7 @@ public:
   bool lowSidelobes() const;
   bool accept_udp_requests () const;
   bool accept_external_decodes () const;
+  bool center_rx_passband () const;
   bool external_decode_quick_call () const;
   bool external_qso_continuation () const;
   bool udpWindowToFront () const;

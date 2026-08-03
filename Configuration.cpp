@@ -600,6 +600,7 @@ private:
   Q_SLOT void handle_transceiver_failure (QString const& reason);
   Q_SLOT void on_DXCC_check_box_clicked(bool checked);
   Q_SLOT void on_PWR_and_SWR_check_box_clicked(bool checked);
+  Q_SLOT void on_auto_reduce_tx_gain_check_box_clicked (bool checked);
   Q_SLOT void on_cbHighDPI_clicked(bool checked);
   Q_SLOT void on_reset_highlighting_to_defaults_push_button_clicked (bool);
   Q_SLOT void on_reset_highlighting_to_defaults2_push_button_clicked (bool);
@@ -852,6 +853,8 @@ private:
   qint32 cloudLogStationID_;
   bool PWR_and_SWR_;
   bool check_SWR_;
+  bool auto_reduce_tx_gain_on_alc_;
+  int alc_threshold_;
   double degrade_;
   double txDelay_;
   bool id_after_73_;
@@ -923,6 +926,7 @@ private:
   bool broadcast_to_n1mm_;
   bool accept_udp_requests_;
   bool accept_external_decodes_;
+  bool center_rx_passband_;
   bool external_decode_quick_call_;
   bool external_qso_continuation_;
   bool udpWindowToFront_;
@@ -1068,6 +1072,9 @@ bool Configuration::filters_for_Wait_and_Pounce_only() const {return m_->filters
 bool Configuration::filters_for_word2() const {return m_->filters_for_word2_;}
 bool Configuration::PWR_and_SWR () const {return m_->PWR_and_SWR_;}
 bool Configuration::check_SWR () const {return m_->check_SWR_;}
+bool Configuration::auto_reduce_tx_gain_on_alc () const
+  {return m_->auto_reduce_tx_gain_on_alc_;}
+int Configuration::alc_threshold () const {return m_->alc_threshold_;}
 bool Configuration::x2ToneSpacing() const {return m_->x2ToneSpacing_;}
 bool Configuration::x4ToneSpacing() const {return m_->x4ToneSpacing_;}
 bool Configuration::split_mode () const {return m_->split_mode ();}
@@ -1079,6 +1086,7 @@ QStringList Configuration::udp_interface_names () const {return m_->udp_interfac
 int Configuration::udp_TTL () const {return m_->udp_TTL_;}
 bool Configuration::accept_udp_requests () const {return m_->accept_udp_requests_;}
 bool Configuration::accept_external_decodes () const {return m_->accept_external_decodes_;}
+bool Configuration::center_rx_passband () const {return m_->center_rx_passband_;}
 bool Configuration::external_decode_quick_call () const {return m_->external_decode_quick_call_;}
 bool Configuration::external_qso_continuation () const {return m_->external_qso_continuation_;}
 QString Configuration::n1mm_server_name () const {return m_->n1mm_server_name_;}
@@ -2003,7 +2011,13 @@ void Configuration::impl::initialize_models ()
   ui_->PTT_method_button_group->button (rig_params_.ptt_type)->setChecked (true);
   ui_->PWR_and_SWR_check_box->setChecked (PWR_and_SWR_);
   ui_->check_SWR_check_box->setChecked (check_SWR_);
-  if (!ui_->PWR_and_SWR_check_box->isChecked()) ui_->check_SWR_check_box->setEnabled (false);
+  ui_->auto_reduce_tx_gain_check_box->setChecked (auto_reduce_tx_gain_on_alc_);
+  ui_->alc_threshold_spin_box->setValue (alc_threshold_);
+  auto const rig_data_enabled = ui_->PWR_and_SWR_check_box->isChecked ();
+  ui_->check_SWR_check_box->setEnabled (rig_data_enabled);
+  ui_->auto_reduce_tx_gain_check_box->setEnabled (rig_data_enabled);
+  ui_->alc_threshold_spin_box->setEnabled (
+      rig_data_enabled && ui_->auto_reduce_tx_gain_check_box->isChecked ());
   ui_->save_path_display_label->setText (save_directory_.absolutePath ());
   ui_->azel_path_display_label->setText (azel_directory_.absolutePath ());
   ui_->CW_id_after_73_check_box->setChecked (id_after_73_);
@@ -2114,6 +2128,7 @@ void Configuration::impl::initialize_models ()
   ui_->udp_TTL_spin_box->setValue (udp_TTL_);
   ui_->accept_udp_requests_check_box->setChecked (accept_udp_requests_);
   ui_->accept_external_decodes_check_box->setChecked (accept_external_decodes_);
+  ui_->center_rx_passband_check_box->setChecked (center_rx_passband_);
   ui_->external_decode_quick_call_check_box->setChecked (external_decode_quick_call_);
   ui_->external_qso_continuation_check_box->setChecked (external_qso_continuation_);
   ui_->n1mm_server_name_line_edit->setText (n1mm_server_name_);
@@ -2295,6 +2310,9 @@ void Configuration::impl::read_settings ()
   ui_->highlight_blue_callsigns->setText(highlight_blue_callsigns_);
   PWR_and_SWR_ = settings_->value ("PWRandSWR", false).toBool ();
   check_SWR_ = settings_->value ("CheckSWR", false).toBool ();
+  auto_reduce_tx_gain_on_alc_ =
+      settings_->value ("AutoReduceTxGainOnALC", false).toBool ();
+  alc_threshold_ = settings_->value ("ALCThreshold", 5).toInt ();
 
   OTPinterval_ = settings_->value ("OTPinterval", 1).toUInt ();
   OTPUrl_ = settings_->value ("OTPUrl", FoxVerifier::default_url()).toString ();
@@ -2511,6 +2529,7 @@ void Configuration::impl::read_settings ()
   broadcast_to_n1mm_ = settings_->value ("BroadcastToN1MM", false).toBool ();
   accept_udp_requests_ = settings_->value ("AcceptUDPRequests", false).toBool ();
   accept_external_decodes_ = settings_->value ("AcceptExternalDecodes", false).toBool ();
+  center_rx_passband_ = settings_->value ("CenterRxPassband", false).toBool ();
   external_decode_quick_call_ = settings_->value ("ExternalDecodeQuickCall", false).toBool ();
   external_qso_continuation_ = settings_->value ("ExternalQsoContinuation", false).toBool ();
   udpWindowToFront_ = settings_->value ("udpWindowToFront",false).toBool ();
@@ -2638,6 +2657,8 @@ void Configuration::impl::write_settings ()
   settings_->setValue ("HighlightBlueCallsigns", highlight_blue_callsigns_);
   settings_->setValue ("PWRandSWR", PWR_and_SWR_);
   settings_->setValue ("CheckSWR", check_SWR_);
+  settings_->setValue ("AutoReduceTxGainOnALC", auto_reduce_tx_gain_on_alc_);
+  settings_->setValue ("ALCThreshold", alc_threshold_);
 
   settings_->setValue ("Font", font_.toString ());
   settings_->setValue ("DecodedTextFont", decoded_text_font_.toString ());
@@ -2762,6 +2783,7 @@ void Configuration::impl::write_settings ()
   settings_->setValue ("BroadcastToN1MM", broadcast_to_n1mm_);
   settings_->setValue ("AcceptUDPRequests", accept_udp_requests_);
   settings_->setValue ("AcceptExternalDecodes", accept_external_decodes_);
+  settings_->setValue ("CenterRxPassband", center_rx_passband_);
   settings_->setValue ("ExternalDecodeQuickCall", external_decode_quick_call_);
   settings_->setValue ("ExternalQsoContinuation", external_qso_continuation_);
   settings_->setValue ("udpWindowToFront", udpWindowToFront_);
@@ -2863,6 +2885,9 @@ void Configuration::impl::set_rig_invariants ()
       ui_->PWR_and_SWR_check_box->setEnabled (false);
       ui_->check_SWR_check_box->setChecked (false);
       ui_->check_SWR_check_box->setEnabled (false);
+      ui_->auto_reduce_tx_gain_check_box->setChecked (false);
+      ui_->auto_reduce_tx_gain_check_box->setEnabled (false);
+      ui_->alc_threshold_spin_box->setEnabled (false);
     }
   else
     {
@@ -3224,6 +3249,9 @@ void Configuration::impl::accept ()
   highlight_blue_callsigns_= ui_-> highlight_blue_callsigns->text ().toUpper ();
   PWR_and_SWR_ = ui_->PWR_and_SWR_check_box->isChecked ();
   check_SWR_ = ui_->check_SWR_check_box->isChecked ();
+  auto_reduce_tx_gain_on_alc_ =
+      ui_->auto_reduce_tx_gain_check_box->isChecked ();
+  alc_threshold_ = ui_->alc_threshold_spin_box->value ();
 
   spot_to_psk_reporter_ = ui_->psk_reporter_check_box->isChecked ();
   psk_reporter_tcpip_ = ui_->psk_reporter_tcpip_check_box->isChecked ();
@@ -3344,6 +3372,8 @@ void Configuration::impl::accept ()
       accept_external_decodes_ = ui_->accept_external_decodes_check_box->isChecked ();
       Q_EMIT self_->accept_external_decodes_changed (accept_external_decodes_);
     }
+
+  center_rx_passband_ = ui_->center_rx_passband_check_box->isChecked ();
 
   external_decode_quick_call_ =
     ui_->external_decode_quick_call_check_box->isChecked ();
@@ -3801,16 +3831,24 @@ void Configuration::impl::on_rig_combo_box_currentIndexChanged (int /* index */)
      ui_->PWR_and_SWR_check_box->setEnabled (false);
      ui_->check_SWR_check_box->setChecked (false);
      ui_->check_SWR_check_box->setEnabled (false);
+     ui_->auto_reduce_tx_gain_check_box->setChecked (false);
+     ui_->auto_reduce_tx_gain_check_box->setEnabled (false);
+     ui_->alc_threshold_spin_box->setEnabled (false);
   }
 }
 
 void Configuration::impl::on_PWR_and_SWR_check_box_clicked(bool checked)
 {
-    if (checked) {
-        ui_->check_SWR_check_box->setEnabled (true);
-    } else {
-        ui_->check_SWR_check_box->setEnabled (false);
-    }
+    ui_->check_SWR_check_box->setEnabled (checked);
+    ui_->auto_reduce_tx_gain_check_box->setEnabled (checked);
+    ui_->alc_threshold_spin_box->setEnabled (
+        checked && ui_->auto_reduce_tx_gain_check_box->isChecked ());
+}
+
+void Configuration::impl::on_auto_reduce_tx_gain_check_box_clicked (bool checked)
+{
+  ui_->alc_threshold_spin_box->setEnabled (
+      checked && ui_->PWR_and_SWR_check_box->isChecked ());
 }
 
 void Configuration::impl::on_cbHighDPI_clicked(bool checked)

@@ -90,6 +90,26 @@ NOTE: When using a proxy application for rig control, *CAT* is usually
   frequency as needed, when T/R switching occurs.  Choose *None* if
   you do not wish to use split operation.
 
+NOTE: The optional trusted-roster *Center Rx passband* action requires
+      *Rig* split.  It retunes the receive VFO only; the transmit VFO remains
+      on the frequency already managed by normal _WSJT-X_ split operation.
+
+* _Rig Data_: Select *Read and display PWR, SWR, and ALC* to poll supported
+  transmitter meters.  When the connected radio also reports ALC, the
+  main-window status bar displays that value during transmission.
+
+** _Auto-reduce Tx gain when ALC exceeds_ is a one-way safety control.
+   After two consecutive readings above the selected threshold, _WSJT-X_
+   adds 1 dB of transmit-audio attenuation per reading until ALC is below
+   the threshold.  It never raises transmit gain automatically.  If ALC
+   remains high at maximum attenuation, transmission is halted.  The
+   FTDX-3000 ALC meter is supported when the radio is connected through
+   _Flrig_; other radios require ALC support from their Hamlib backend.
+
+NOTE: ALC indicates transmitter gain reduction, not sound-card sample
+      clipping.  Use this option as a conservative protection and setup aid,
+      and initially verify the result while watching the radio's own meters.
+
 When all required settings have been made, click *Test CAT* to test
 communication between _WSJT-X_ and your radio.  The button should turn
 green to indicate that proper communication has been established.
