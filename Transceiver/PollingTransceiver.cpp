@@ -159,7 +159,10 @@ void PollingTransceiver::handle_timeout ()
               force_signal = true;
             }
         }
-      else if (state () != last_signalled_state_)
+      else if (state () != last_signalled_state_
+               // ALC protection needs samples, not only value changes.  A
+               // steady high meter reading must continue reaching the UI.
+               || (state ().ptt () && state ().alc () >= 0))
         {
           // here is the normal passive polling path where state has
           // changed asynchronously

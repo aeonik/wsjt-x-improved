@@ -13,8 +13,12 @@
 #include <QJsonValue>
 #include <QDebug>
 #include <hamlib/rig.h>
+#include <hamlib/riglist.h>
+#include "AlcGainController.hpp"
 #include "pimpl_impl.hpp"
 #include "moc_HamlibTransceiver.cpp"
+
+extern "C" int flrig_cat_string2 (RIG *, char const *, char *, int);
 
 #if HAVE_HAMLIB_OLD_CACHING
 #define HAMLIB_CACHE_ALL CACHE_ALL
@@ -22,6 +26,24 @@
 
 namespace
 {
+  bool is_flrig_ftdx3000 (unsigned model, RIG * rig)
+  {
+    if (RIG_MODEL_FLRIG != model || !rig) return false;
+    auto const info = rig_get_info (rig);
+    return info && QByteArray {info}.trimmed ().toUpper () == "FTDX3000";
+  }
+
+  int read_flrig_ftdx3000_alc (RIG * rig)
+  {
+    // rig.cat_string expects each command byte as xHH. FLrig serializes
+    // this request with its own polling, so WSJT-X never opens the CAT port.
+    char response[128] {};
+    auto const rc = flrig_cat_string2 (
+        rig, "x52x4Dx34x3B", response, sizeof response);
+    if (RIG_OK != rc) return -1;
+    return parseFlrigYaesuAlcPercent (QByteArray {response});
+  }
+
   // Unfortunately bandwidth is conflated  with mode, this is probably
   // because Icom do  the same. So we have to  care about bandwidth if
   // we want  to set  mode otherwise we  will end up  setting unwanted
@@ -473,7 +495,13 @@ HamlibTransceiver::HamlibTransceiver (logger_type * logger,
   if (!m_->is_dummy_)
     {
       // printf("Hamlib open params: power_on=%d power_off=%d ptt_share=%d\n",(params.poll_interval & rig__power) == rig__power,(params.poll_interval & rig__power_off) == rig__power_off,(params.poll_interval & ptt__share) == ptt__share);
-      if (params.poll_interval & do__pwr) { do_pwr_ = true; do_pwr2_ = true; do_swr_ = true;}
+      if (params.poll_interval & do__pwr)
+        {
+          do_pwr_ = true;
+          do_pwr2_ = true;
+          do_swr_ = true;
+          do_alc_ = true;
+        }
 
       switch (rig_get_caps_int (m_->model_, RIG_CAPS_PORT_TYPE))
         {
@@ -655,6 +683,11 @@ int HamlibTransceiver::do_start ()
   do_pwr_ &= (!m_->is_dummy_ && rig_get_function_ptr (m_->model_, RIG_FUNCTION_GET_LEVEL) && (rig_get_caps_int (m_->model_, RIG_CAPS_HAS_GET_LEVEL) & RIG_LEVEL_RFPOWER_METER_WATTS) == RIG_LEVEL_RFPOWER_METER_WATTS);
   do_pwr2_ &= (!m_->is_dummy_ && rig_get_function_ptr (m_->model_, RIG_FUNCTION_GET_LEVEL) && (rig_get_caps_int (m_->model_, RIG_CAPS_HAS_GET_LEVEL) & RIG_LEVEL_RFPOWER) == RIG_LEVEL_RFPOWER);
   do_swr_ &= (!m_->is_dummy_ && rig_get_function_ptr (m_->model_, RIG_FUNCTION_GET_LEVEL) && (rig_get_caps_int (m_->model_, RIG_CAPS_HAS_GET_LEVEL) & RIG_LEVEL_SWR) == RIG_LEVEL_SWR);
+  auto const has_native_alc = !m_->is_dummy_
+      && rig_get_function_ptr (m_->model_, RIG_FUNCTION_GET_LEVEL)
+      && (rig_get_caps_int (m_->model_, RIG_CAPS_HAS_GET_LEVEL)
+          & RIG_LEVEL_ALC) == RIG_LEVEL_ALC;
+  do_alc_ &= has_native_alc || is_flrig_ftdx3000 (m_->model_, m_->rig_.data ());
 
   // the Net rigctl back end promises all functions work but we must
   // test get_vfo as it determines our strategy for Icom rigs
@@ -1266,6 +1299,22 @@ void HamlibTransceiver::do_poll ()
           update_swr (0);
         }
     }
+    if (do_alc_) {
+      int alc_percent {-1};
+      if (is_flrig_ftdx3000 (m_->model_, m_->rig_.data ())) {
+        alc_percent = read_flrig_ftdx3000_alc (m_->rig_.data ());
+      } else {
+        rc = rig_get_level (m_->rig_.data (), RIG_VFO_CURR,
+                            RIG_LEVEL_ALC, &strength);
+        if (RIG_OK == rc) {
+          alc_percent = qBound (0, qRound (strength.f * 100.), 100);
+        } else {
+          CAT_TRACE ("rig_get_level RIG_LEVEL_ALC failed with rc:"
+                     << rc << " ignoring");
+        }
+      }
+      update_alc (alc_percent);
+    }
     if (do_pwr_) {
       rc = rig_get_level (m_->rig_.data (), RIG_VFO_CURR, RIG_LEVEL_RFPOWER_METER_WATTS, &strength);
       if (RIG_OK == rc) {
@@ -1280,6 +1329,7 @@ void HamlibTransceiver::do_poll ()
   } else {
     update_power (0);
     update_swr (0);
+    update_alc (do_alc_ ? 0 : -1);
   }
 }
 

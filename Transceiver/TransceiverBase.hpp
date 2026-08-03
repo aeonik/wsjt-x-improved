@@ -127,6 +127,7 @@ protected:
   void update_power (unsigned int = 0);
   void update_power_setting (unsigned int = 0);
   void update_swr (unsigned int = 0);
+  void update_alc (int = -1);
 
   // Calling this eventually triggers the Transceiver::update(State) signal.
   void update_complete (bool force_signal = false);

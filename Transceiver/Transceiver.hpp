@@ -89,6 +89,7 @@ public:
       , power_ {0}
       , power_setting_ {0}
       , swr_ {0}
+      , alc_percent_ {-1}
       , tune_ {false}
     {
     }
@@ -103,6 +104,7 @@ public:
     unsigned int power () const {return power_;}
     unsigned int power_setting () const {return power_setting_;}
     unsigned int swr () const {return swr_;}
+    int alc () const {return alc_percent_;} // percent; -1 when unavailable
 
     void online (bool state) {online_ = state;}
     void frequency (Frequency f) {rx_frequency_ = f;}
@@ -114,6 +116,7 @@ public:
     void power (unsigned int mwpower) {power_ = mwpower;}
     void power_setting (unsigned int mwpower) {power_setting_ = mwpower;}
     void swr (unsigned int mswr) {swr_ = mswr;}
+    void alc (int percent) {alc_percent_ = percent;}
 
   private:
     bool online_;
@@ -125,6 +128,7 @@ public:
     unsigned int power_;
     unsigned int power_setting_;
     unsigned int swr_;
+    int alc_percent_;
     bool tune_;
 
     // Don't forget to update the debug print and != operator if you

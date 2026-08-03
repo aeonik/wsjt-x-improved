@@ -21,6 +21,7 @@ QDebug operator << (QDebug d, Transceiver::TransceiverState const& s)
     << "; POWER: " << s.power_ << "mWatts"
     << "; POWER SETTING: " << s.power_setting_ << "mWatts"
     << "; SWR: " << s.swr_
+    << "; ALC: " << s.alc_percent_ << '%'
     << "; TUNE: " << s.tune_
     << ')';
   return d.space (); 
@@ -43,6 +44,7 @@ std::ostream& operator << (std::ostream& os, Transceiver::TransceiverState const
     << "; POWER: " << s.power_ << "mWatts"
     << "; POWER SETTING: " << s.power_setting_ << "mWatts"
     << "; SWR: " << s.swr_
+    << "; ALC: " << s.alc_percent_ << '%'
     << "; TUNE: " << s.tune_
     << ')';
 }
@@ -62,7 +64,8 @@ bool operator != (Transceiver::TransceiverState const& lhs, Transceiver::Transce
     || lhs.power_ != rhs.power_
     || lhs.power_setting_ != rhs.power_setting_
     || lhs.tune_ != rhs.tune_
-    || lhs.swr_ != rhs.swr_;
+    || lhs.swr_ != rhs.swr_
+    || lhs.alc_percent_ != rhs.alc_percent_;
 }
 
 bool operator == (Transceiver::TransceiverState const& lhs, Transceiver::TransceiverState const& rhs)

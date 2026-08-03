@@ -280,6 +280,12 @@ void TransceiverBase::update_swr (unsigned int p)
   actual_.swr (p);
 }
 
+void TransceiverBase::update_alc (int percent)
+{
+  CAT_TRACE ("alc: " << percent);
+  actual_.alc (percent);
+}
+
 void TransceiverBase::update_complete (bool force_signal)
 {
   CAT_TRACE ("force signal: " << force_signal);
