@@ -11,7 +11,8 @@ module jt65_decode
 ! Callback function to be called with each decode
   abstract interface
      subroutine jt65_decode_callback(this,sync,snr,dt,freq,drift,     &
-          nflip,width,decoded,ft,qual,nsmo,nsum,minsync)
+          nflip,width,decoded,ft,qual,nsmo,nsum,minsync,decode_pass,  &
+          rs_metrics_kind,decoder_metrics)
 
        import jt65_decoder
        implicit none
@@ -29,6 +30,9 @@ module jt65_decode
        integer, intent(in) :: nsmo
        integer, intent(in) :: nsum
        integer, intent(in) :: minsync
+       integer, intent(in) :: decode_pass
+       integer, intent(in) :: rs_metrics_kind
+       integer, intent(in) :: decoder_metrics(0:9)
 
      end subroutine jt65_decode_callback
   end interface
@@ -78,7 +82,7 @@ contains
     type(accepted_decode) dec(50)
     logical :: first_time,prtavg,single_decode,bVHF,clear_avg65
 
-    integer h0(0:11),d0(0:11)
+    integer h0(0:11),d0(0:11),decoder_metrics(0:9),invalid_metrics(0:9)
     real r0(0:11)
     common/decstats/ntry65a,ntry65b,n65a,n65b,num9,numfano
     common/steve/thresh0
@@ -94,6 +98,7 @@ contains
     save
 
     this%callback => callback
+    invalid_metrics=-1
     first_time=nrobust .and. (emedelay.eq.-999.9)    !Silence compiler warning
     first_time=newdat
     dd=dd0
@@ -216,6 +221,7 @@ contains
                naggressive,ndepth,ntol,mycall,hiscall,hisgrid,nQSOProgress, &
                ljt65apon,bVHF,sync2,a,dtx,nft,nspecial,qual,                &
                nhist,nsmo,decoded)
+          decoder_metrics=param
           call timer('decod65a',1)
 
           if(.not.bVHF) then   
@@ -274,7 +280,8 @@ contains
                 if (associated(this%callback) .and.nftt.ge.1 .and. nsum.ge.2) then
 ! Display a decoded message obtained by averaging 2 or more transmissions
                    call this%callback(sync1,nsnr,dtx-1.0,nfreq,ndrift,  &
-                        nflip,width,avemsg,nftt,nqave,nsmo,nsum,minsync)
+                        nflip,width,avemsg,nftt,nqave,nsmo,nsum,minsync, &
+                        ipass,0,invalid_metrics)
                    prtavg=.true.
                 end if
 
@@ -326,7 +333,10 @@ contains
 
                 if(associated(this%callback)) then
                    call this%callback(sync1,nsnr,dtx-1.0,nfreq,ndrift,  &
-                        nflip,width,decoded,nft,nqual,nsmo,1,minsync)
+                        nflip,width,decoded,nft,nqual,nsmo,1,minsync,     &
+                        ipass,merge(merge(2,1,decoder_metrics(0).gt.0),0, &
+                        nft.gt.0 .and. mod(nft,4).eq.1),                 &
+                        decoder_metrics)
                 end if
              endif
              decoded0=decoded

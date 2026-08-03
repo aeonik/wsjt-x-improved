@@ -27,7 +27,7 @@ program jt9
   logical :: read_files = .true., tx9 = .false., display_help = .false.,     &
        bLowSidelobes = .false., nexp_decode_set = .false.,                   &
        have_ntol = .false.
-  type (option) :: long_options(34) = [                                      &
+  type (option) :: long_options(35) = [                                      &
     option ('help', .false., 'h', 'Display this help message', ''),          &
     option ('shmem',.true.,'s','Use shared memory for sample data','KEY'),   &
     option ('tr-period', .true., 'p', 'Tx/Rx period, default SECONDS=60',    &
@@ -59,6 +59,8 @@ program jt9
     option ('jt4', .false., '4', 'JT4 mode', ''),                            &
     option ('ft4', .false., '5', 'FT4 mode', ''),                            &
     option ('jt65', .false.,'6', 'JT65 mode', ''),                           &
+    option ('jt65-evidence', .false., 'E',                                   &
+        'Emit tagged JT65 decoder evidence records', ''),                    &
     option ('fst4', .false., '7', 'FST4 mode', ''),                          &
     option ('fst4w', .false., 'W', 'FST4W mode', ''),                        &
     option ('fst4w', .false., 'Y', 'FST4W mode, print hash22 values', ''),   &
@@ -93,7 +95,7 @@ program jt9
   TRperiod=60.d0
 
   do
-     call getopt('hs:e:a:b:r:m:p:d:f:F:w:t:98765432WYqkTL:S:H:c:G:x:g:X:Q:',    &
+     call getopt('hs:e:a:b:r:m:p:d:f:F:w:t:98765432WYqkTL:S:H:c:G:x:g:X:Q:E',  &
           long_options,c,optarg,arglen,stat,offset,remain,.true.)
      if (stat .ne. 0) then
         exit
@@ -145,6 +147,8 @@ program jt9
            mode = 5
         case ('6')
            if (mode.lt.65) mode = mode + 65
+        case ('E')
+           jt65_evidence_output = .true.
         case ('7')
            mode = 240
         case ('8')

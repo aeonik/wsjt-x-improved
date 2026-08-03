@@ -505,7 +505,8 @@ contains
   end subroutine jt4_average
 
   subroutine jt65_decoded(this,sync,snr,dt,freq,drift,nflip,width,     &
-       decoded0,ft,qual,nsmo,nsum,minsync)
+       decoded0,ft,qual,nsmo,nsum,minsync,decode_pass,rs_metrics_kind, &
+       decoder_metrics)
 
     use jt65_decode
     implicit none
@@ -524,6 +525,9 @@ contains
     integer, intent(in) :: nsmo
     integer, intent(in) :: nsum
     integer, intent(in) :: minsync
+    integer, intent(in) :: decode_pass
+    integer, intent(in) :: rs_metrics_kind
+    integer, intent(in) :: decoder_metrics(0:9)
 
     integer i,nap
     logical is_deep,is_average
@@ -581,6 +585,20 @@ contains
        endif
        write(*,1010) params%nutc,snr,dt,freq,csync,decoded,cflags
 1010   format(i4.4,i4,f5.1,i5,1x,a2,1x,a22,1x,a3)
+    endif
+    if(jt65_evidence_output .and. decoded.ne.'                      ') then
+       write(*,1011) params%nutc,freq,dt,sync,drift,ft,qual,nsmo,nsum, &
+            params%ndepth,params%naggressive,decode_pass,              &
+            rs_metrics_kind,decoder_metrics(0),decoder_metrics(1),     &
+            decoder_metrics(2),decoder_metrics(3),decoder_metrics(4),  &
+            decoder_metrics(5),decoder_metrics(6),decoder_metrics(7),  &
+            decoder_metrics(8)
+1011   format('<JT65Evidence> v=1 utc=',i0,' audio=',i0,' dt=',f0.3,   &
+            ' sync=',f0.3,' drift=',i0,' ft=',i0,' qual=',i0,          &
+            ' smooth=',i0,' avg=',i0,' depth=',i0,' aggressive=',i0,   &
+            ' pass=',i0,' rs=',i0,' candidates=',i0,' hard=',i0,       &
+            ' soft=',i0,' erased=',i0,' rtt_milli=',i0,' total=',i0,   &
+            ' trials=',i0,' pp2_milli=',i0,' pp1_milli=',i0)
     endif
     if(ios13.eq.0) write(13,1012) params%nutc,nint(sync),snr,dt,    &
          float(freq),drift,decoded,ft,nsum,nsmo
