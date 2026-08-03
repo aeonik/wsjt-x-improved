@@ -83,6 +83,8 @@
 #include "validators/LiveFrequencyValidator.hpp"
 #include "Network/MessageClient.hpp"
 #include "Network/ExternalDecodePolicy.hpp"
+#include "Network/ExternalRxFrequencyPolicy.hpp"
+#include "Network/CenteredRxPassbandPolicy.hpp"
 #include "Network/FoxVerifier.hpp"
 #include "Network/wsprnet.h"
 #include "signalmeter.h"
@@ -691,9 +693,15 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
     });
   connect (m_messageClient, &MessageClient::reply, this, &MainWindow::replyToCQ);
   connect (m_messageClient, &MessageClient::external_decode, this, &MainWindow::externalDecode);
+  connect (m_messageClient, &MessageClient::external_queue_caller
+           , this, &MainWindow::externalQueueCaller);
   connect (m_messageClient, &MessageClient::external_qso_continuation
            , this, &MainWindow::externalQsoContinuation);
   connect (m_messageClient, &MessageClient::external_tx_plan, this, &MainWindow::externalTxPlan);
+  connect (m_messageClient, &MessageClient::external_rx_frequency
+           , this, &MainWindow::externalRxFrequency);
+  connect (m_messageClient, &MessageClient::external_rx_passband
+           , this, &MainWindow::externalRxPassband);
   connect (m_messageClient, &MessageClient::close, this, &MainWindow::close);
   connect (m_messageClient, &MessageClient::replay, this, &MainWindow::replayDecodes);
   connect (m_messageClient, &MessageClient::location, this, &MainWindow::locationChange);
@@ -3914,6 +3922,12 @@ void MainWindow::createStatusBar()                           //createStatusBar
   band_hopping_label.setMinimumSize (QSize {80, 18});
   band_hopping_label.setFrameStyle (QFrame::Panel | QFrame::Sunken);
 
+  if (m_config.PWR_and_SWR()) statusBar ()->addPermanentWidget (&alc_label);
+  alc_label.setAlignment (Qt::AlignHCenter);
+  alc_label.setMinimumSize (QSize {72, 18});
+  alc_label.setFrameStyle (QFrame::Panel | QFrame::Sunken);
+  alc_label.setToolTip (tr ("Transmitter ALC reported by the radio"));
+
   statusBar()->addPermanentWidget(&progressBar);
   progressBar.setMinimumSize (QSize {150, 18});
 
@@ -3957,6 +3971,19 @@ void MainWindow::setup_status_bar (bool vhf)
     mode_label.setStyleSheet ("QLabel{color: #000000; background-color: #ff9933}");
   }
   last_tx_label.setText (QString {});
+  if (m_config.PWR_and_SWR ())
+    {
+      if (!alc_label.isVisible ())
+        {
+          statusBar ()->addPermanentWidget (&alc_label);
+          alc_label.show ();
+        }
+    }
+  else if (alc_label.isVisible ())
+    {
+      statusBar ()->removeWidget (&alc_label);
+      m_alcGainController.reset ();
+    }
   if (m_mode.contains (QRegularExpression {R"(^(Echo))"})) {
     if (band_hopping_label.isVisible ()) statusBar ()->removeWidget (&band_hopping_label);
   } else if (m_mode=="WSPR") {
@@ -6865,6 +6892,7 @@ void MainWindow::on_EraseButton_clicked ()
 void MainWindow::band_activity_cleared ()
 {
   m_externalDecodeActions.clear ();
+  m_externalQueueActions.clear ();
   m_externalDecodeLines.clear ();
   m_externalHistoryLines.clear ();
   m_externalLoggedLines.clear ();
@@ -9654,13 +9682,13 @@ bool MainWindow::standardCallerQueueAllowsManualMessage (
       return true;
     }
 
-  // A manual decoded-message selection must not replace normal QSO state
-  // underneath an active queue entry.  Abort Active is the explicit,
-  // transmit-safe switching path.
+  // A decoded-message selection must not replace normal QSO state underneath
+  // an active queue entry. Selecting a waiting queue row is the transmit-safe
+  // path that parks the current attempt before switching.
   showStatusMessage (Radio::is_callsign (selected_call)
-      ? tr ("Abort the active queued QSO before selecting %1.")
+      ? tr ("Select %1 in Caller Queue to park the active QSO before switching.")
           .arg (selected_call)
-      : tr ("Abort the active queued QSO before selecting another decoded message."));
+      : tr ("Use Caller Queue to park the active QSO before switching."));
   return false;
 }
 
@@ -9681,11 +9709,11 @@ bool MainWindow::standardCallerQueueOwnsCurrentDecode ()
         && qAbs (expected_receive_period.msecsTo (m_dateTimeSeqStart)) < 1000;
     }
 
-  // Once a CQ reply has become the active queued QSO, keep the finite run
-  // open for late initial calls in later receive periods. Collection remains
-  // batch-based and cannot replace or advance the active QSO.
+  // Keep the finite run open while it has active or parked work. Collection
+  // remains batch-based and cannot replace or advance the active QSO.
   if (!m_standardQueueStarted || !m_standardQueueLateCollectionOpen
-      || !m_standardCallerQueue.hasActiveCaller ())
+      || (!m_standardCallerQueue.hasActiveCaller ()
+          && !m_standardCallerQueue.waitingCount ()))
     {
       return false;
     }
@@ -9706,6 +9734,7 @@ void MainWindow::standardCallerQueueTransmissionStarted ()
       && (REPORT == m_QSOProgress || ROGER_REPORT == m_QSOProgress))
     {
       ++m_standardQueueReportTransmissions;
+      m_standardCallerQueue.noteActiveReportTransmission ();
       m_standardQueueResponseThisPeriod = false;
       if (m_standardQueueReportTransmissions >= 3)
         {
@@ -9747,6 +9776,46 @@ void MainWindow::standardCallerQueueTransmissionStarted ()
   m_standardQueueFailureCheckPending = false;
   m_standardQueueReportTransmissions = 0;
   updateStandardCallerQueueUi ();
+}
+
+QueuedCaller MainWindow::makeStandardQueuedCaller (
+    DecodedText const& message) const
+{
+  QString caller;
+  QString grid;
+  message.deCallAndGrid (caller, grid);
+
+  QueuedCaller candidate;
+  candidate.callsign = caller;
+  candidate.grid = grid.contains (grid_regexp) ? grid : QString {};
+  candidate.raw_message = message.string ();
+  candidate.snr = message.snr ();
+  candidate.rx_df = message.frequencyOffset ();
+  candidate.distance_km = 1;
+  if (!candidate.grid.isEmpty () && m_config.my_grid ().contains (grid_regexp))
+    {
+      double utch {0.};
+      int azimuth;
+      int elevation;
+      int miles;
+      int kilometers;
+      int hot_azimuth;
+      int hot_better;
+      azdist_ (
+          const_cast<char *> ((m_config.my_grid () + "      ").left (6)
+                                .toLatin1 ().constData ()),
+          const_cast<char *> ((candidate.grid + "      ").left (6)
+                                .toLatin1 ().constData ()),
+          &utch, &azimuth, &elevation, &miles, &kilometers,
+          &hot_azimuth, &hot_better, 6, 6);
+      candidate.distance_km = kilometers;
+    }
+  candidate.delta_time = message.dt ();
+  auto const parity_period = qMax (1, qRound (2. * m_TRperiod));
+  candidate.caller_tx_even = 0 == message.timeInSeconds () % parity_period;
+  candidate.first_heard_utc = QDateTime::currentDateTimeUtc ();
+  candidate.last_heard_utc = candidate.first_heard_utc;
+  return candidate;
 }
 
 void MainWindow::collectStandardCallerQueueCandidate (DecodedText const& message)
@@ -9799,36 +9868,7 @@ void MainWindow::collectStandardCallerQueueCandidate (DecodedText const& message
       return;
     }
 
-  QueuedCaller candidate;
-  candidate.callsign = caller;
-  candidate.grid = grid.contains (grid_regexp) ? grid : QString {};
-  candidate.raw_message = message.string ();
-  candidate.snr = message.snr ();
-  candidate.rx_df = message.frequencyOffset ();
-  candidate.distance_km = 1;
-  if (!candidate.grid.isEmpty () && m_config.my_grid ().contains (grid_regexp))
-    {
-      double utch {0.};
-      int azimuth;
-      int elevation;
-      int miles;
-      int kilometers;
-      int hot_azimuth;
-      int hot_better;
-      azdist_ (
-          const_cast<char *> ((m_config.my_grid () + "      ").left (6)
-                                .toLatin1 ().constData ()),
-          const_cast<char *> ((candidate.grid + "      ").left (6)
-                                .toLatin1 ().constData ()),
-          &utch, &azimuth, &elevation, &miles, &kilometers,
-          &hot_azimuth, &hot_better, 6, 6);
-      candidate.distance_km = kilometers;
-    }
-  candidate.delta_time = message.dt ();
-  auto const parity_period = qMax (1, qRound (2. * m_TRperiod));
-  candidate.caller_tx_even = 0 == message.timeInSeconds () % parity_period;
-  candidate.first_heard_utc = QDateTime::currentDateTimeUtc ();
-  candidate.last_heard_utc = candidate.first_heard_utc;
+  auto const candidate = makeStandardQueuedCaller (message);
 
   auto const disposition =
       m_standardCallerQueue.collectCandidate (candidate, eligibility);
@@ -9844,9 +9884,13 @@ void MainWindow::collectStandardCallerQueueCandidate (DecodedText const& message
 
 void MainWindow::observeStandardCallerQueueDecode (DecodedText const& message)
 {
-  if (!standardCallerQueueEnabled () || m_standardCallerQueue.isPaused ()) return;
-  auto const active = m_standardCallerQueue.activeCaller ();
-  if (!active || !message.isStandardMessage ()) return;
+  if (!standardCallerQueueEnabled () || m_standardCallerQueue.isPaused ()
+      || !m_standardQueueStarted || !m_standardQueueLateCollectionOpen
+      || m_standardQueueDialFrequency != m_freqNominal
+      || !message.isStandardMessage ())
+    {
+      return;
+    }
 
   QString caller;
   QString grid;
@@ -9858,6 +9902,19 @@ void MainWindow::observeStandardCallerQueueDecode (DecodedText const& message)
       StandardCallerQueueModel::normalizedCallsign (m_config.my_callsign ());
   auto const configured_base =
       StandardCallerQueueModel::normalizedCallsign (m_baseCall);
+  if ((addressed_call != configured_call && addressed_call != configured_base)
+      || !Radio::is_callsign (caller)
+      || !m_standardCallerQueue.refreshCaller (
+           makeStandardQueuedCaller (message)))
+    {
+      return;
+    }
+
+  auto const active = m_standardCallerQueue.activeCaller ();
+  if (!active)
+    {
+      return;
+    }
   auto const message_words = message.messageWords ();
   auto const exchange = message_words.size () > 4
       ? message_words.at (4) : QString {};
@@ -9908,7 +9965,7 @@ void MainWindow::finalizeStandardCallerQueueDecodeBatch ()
     }
 
   auto const supplemental_batch = !m_standardQueueCqPeriod.isValid ()
-      && m_standardQueueStarted && m_standardCallerQueue.hasActiveCaller ();
+      && m_standardQueueStarted;
 
   // A manual double-click may start an ordinary QSO while the decoder is
   // still producing later candidates.  Commit the entire batch, but never
@@ -9946,6 +10003,10 @@ void MainWindow::finalizeStandardCallerQueueDecodeBatch ()
 
   if (supplemental_batch)
     {
+      if (result.activated)
+        {
+          activateStandardQueuedCaller (true);
+        }
       if (result.added && !result.overflow)
         {
           showStatusMessage (
@@ -10046,22 +10107,35 @@ void MainWindow::activateStandardCallerQueueRow (int row, bool automatic)
           return;
         }
       if (automatic) return;
+      if (active
+          && StandardCallerQueueModel::State::AwaitingLoggingCompletion
+               == m_standardCallerQueue.workflowState ())
+        {
+          showStatusMessage (
+              tr ("The active queued QSO is completing; wait for logging to finish."));
+          return;
+        }
       if (MessageBox::Yes != MessageBox::query_message (
               this, tr ("Change queued caller"),
-              tr ("Abort the current QSO and activate %1?").arg (selected_call)))
+              active
+                ? tr ("Park the current QSO at the end of the queue and activate %1?")
+                    .arg (selected_call)
+                : tr ("Abort the current QSO and activate %1?")
+                    .arg (selected_call)))
         {
           return;
         }
 
       auto const was_paused = m_standardCallerQueue.isPaused ();
       auto const was_transmitting = m_transmitting;
-      auto const active_call = active ? active->callsign : QString {};
       on_stopTxButton_clicked ();
       abortQSO ();
-      if (!active_call.isEmpty ())
+      if (active && !m_standardCallerQueue.parkActiveCaller (false))
         {
-          m_standardCallerQueue.removeCallsign (active_call);
-          m_standardQueueLateCollectionOpen = false;
+          showStatusMessage (
+              tr ("The active queued QSO could not be parked; caller queue paused."));
+          updateStandardCallerQueueUi ();
+          return;
         }
       m_standardCallerQueue.setPaused (was_paused);
       m_standardQueueAdvancePending = false;
@@ -10076,6 +10150,12 @@ void MainWindow::activateStandardCallerQueueRow (int row, bool automatic)
                 .arg (selected_call));
           updateStandardCallerQueueUi ();
           return;
+        }
+      if (active)
+        {
+          showStatusMessage (
+              tr ("Parked the previous QSO and activated %1.")
+                .arg (selected_call));
         }
     }
 
@@ -10278,9 +10358,8 @@ void MainWindow::maybeAdvanceStandardCallerQueue ()
     }
 
   m_standardQueueAdvancePending = false;
-  // Late callers are accepted only while the first QSO selected from the CQ
-  // is active. Freeze the waiting set before advancing so the run stays finite.
-  m_standardQueueLateCollectionOpen = false;
+  // Keep ownership of later replies while advancing within this CQ run. This
+  // also prevents the ordinary Call 1st path from replacing the queued head.
   m_standardCallerQueue.completeActiveCaller (false);
   m_standardQueueReportTransmissions = 0;
   m_standardQueueFailureCheckPending = false;
@@ -10297,6 +10376,7 @@ void MainWindow::maybeAdvanceStandardCallerQueue ()
 
   if (!m_standardCallerQueue.waitingCount ())
     {
+      m_standardQueueLateCollectionOpen = false;
       if (m_auto) auto_tx_mode (false);
       m_standardQueueStarted = false;
       showStatusMessage (
@@ -10306,6 +10386,14 @@ void MainWindow::maybeAdvanceStandardCallerQueue ()
     {
       showStatusMessage (
           tr ("Automatic caller queue advancement requires Auto Seq."));
+    }
+  else if (standardCallerQueueEnabled ()
+           && !m_standardCallerQueue.isPaused ())
+    {
+      if (m_auto) auto_tx_mode (false);
+      showStatusMessage (
+          tr ("Parked callers are waiting for a new decode or manual activation; "
+              "Enable Tx is off."));
     }
   updateStandardCallerQueueUi ();
 }
@@ -10323,13 +10411,21 @@ void MainWindow::skipUnresponsiveStandardQueuedCaller ()
   auto const callsign = active->callsign;
   if (m_auto) auto_tx_mode (false);
   abortQSO ();
-  m_standardQueueLateCollectionOpen = false;
-  m_standardCallerQueue.skipActiveCaller (false);
+  if (!m_standardCallerQueue.parkActiveCaller (true))
+    {
+      m_standardCallerQueue.setPaused (true);
+      showStatusMessage (
+          tr ("Queued caller %1 could not be parked; caller queue paused.")
+            .arg (callsign));
+      updateStandardCallerQueueUi ();
+      return;
+    }
   m_standardQueueFailureCheckPending = false;
   m_standardQueueReportTransmissions = 0;
   m_standardQueueResponseThisPeriod = false;
   showStatusMessage (
-      tr ("Queued caller %1 skipped after three unanswered reports.")
+      tr ("Queued caller %1 parked after three unanswered reports; "
+          "it will retry after being heard again or when activated manually.")
         .arg (callsign));
 
   if (standardCallerQueueEnabled () && ui->cbAutoSeq->isChecked ()
@@ -10340,6 +10436,7 @@ void MainWindow::skipUnresponsiveStandardQueuedCaller ()
     }
   else if (!m_standardCallerQueue.waitingCount ())
     {
+      m_standardQueueLateCollectionOpen = false;
       m_standardQueueStarted = false;
     }
   updateStandardCallerQueueUi ();
@@ -10819,12 +10916,16 @@ void MainWindow::displayWidgets(qint64 n)
 
 void MainWindow::on_actionFST4_triggered()
 {
-  QTimer::singleShot (50, [=] {
-    ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
-    ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
-    on_sbSubmode_valueChanged(ui->sbSubmode->value());
-    ui->cbHoldTxFreq->setChecked (HoldTxFreqStatus);
-  });
+  if (ExternalDecodePolicy::may_restore_operator_mode_preferences (
+        m_externalModeSwitch))
+    {
+      QTimer::singleShot (50, [=] {
+        ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
+        ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
+        on_sbSubmode_valueChanged(ui->sbSubmode->value());
+        ui->cbHoldTxFreq->setChecked (HoldTxFreqStatus);
+      });
+    }
   m_mode="FST4";
   if(m_specOp==SpecOp::HOUND) {
   m_config.setSpecial_None();
@@ -10851,7 +10952,7 @@ void MainWindow::on_actionFST4_triggered()
     ui->sbFtol->setValue(20);
   }
   setup_status_bar(false);
-  ui->cbAutoSeq->setChecked(true);
+  if (!m_externalModeSwitch) ui->cbAutoSeq->setChecked(true);
   m_wideGraph->setMode(m_mode);
   m_wideGraph->setPeriod(m_TRperiod,6912);
   m_wideGraph->setRxFreq(ui->RxFreqSpinBox->value());
@@ -11189,10 +11290,14 @@ void MainWindow::on_actionFT8_triggered()
 
 void MainWindow::on_actionJT4_triggered()
 {
-  QTimer::singleShot (50, [=] {
-    ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
-    ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
-  });
+  if (ExternalDecodePolicy::may_restore_operator_mode_preferences (
+        m_externalModeSwitch))
+    {
+      QTimer::singleShot (50, [=] {
+        ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
+        ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
+      });
+    }
   m_mode="JT4";
   if(m_specOp==SpecOp::HOUND) {
     m_config.setSpecial_None();
@@ -11290,8 +11395,11 @@ void MainWindow::on_actionJT9_triggered()
     on_sbTR_valueChanged (ui->sbTR->value());
     m_wideGraph->hide();
     m_fastGraph->showNormal();
-    ui->TxFreqSpinBox->setValue(700);
-    ui->RxFreqSpinBox->setValue(700);
+    if (!m_externalModeSwitch)
+      {
+        ui->TxFreqSpinBox->setValue(700);
+        ui->RxFreqSpinBox->setValue(700);
+      }
     ui->lh_decodes_headings_label->setText("  UTC   dB    T Freq    " + tr ("Message"));
     ui->rh_decodes_headings_label->setText("  UTC   dB    T Freq    " + tr ("Message"));
   } else {
@@ -11322,10 +11430,14 @@ void MainWindow::on_actionJT9_triggered()
 
 void MainWindow::on_actionJT65_triggered()
 {
-  QTimer::singleShot (50, [=] {
-    ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
-    ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
-  });
+  if (ExternalDecodePolicy::may_restore_operator_mode_preferences (
+        m_externalModeSwitch))
+    {
+      QTimer::singleShot (50, [=] {
+        ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
+        ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
+      });
+    }
   on_actionJT9_triggered();
   m_mode="JT65";
   if(m_specOp==SpecOp::HOUND) {
@@ -11387,10 +11499,14 @@ void MainWindow::on_actionJT65_triggered()
 
 void MainWindow::on_actionQ65_triggered()
 {
-  QTimer::singleShot (50, [=] {
-    ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
-    ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
-  });
+  if (ExternalDecodePolicy::may_restore_operator_mode_preferences (
+        m_externalModeSwitch))
+    {
+      QTimer::singleShot (50, [=] {
+        ui->TxFreqSpinBox->setValue(m_settings->value("TxFreq_old",1500).toInt());
+        ui->RxFreqSpinBox->setValue(m_settings->value("RxFreq_old",1500).toInt());
+      });
+    }
   m_mode="Q65";
   if(m_specOp==SpecOp::HOUND) {
     m_config.setSpecial_None();
@@ -11398,7 +11514,7 @@ void MainWindow::on_actionQ65_triggered()
   }
   ui->actionQ65->setChecked(true);
   switch_mode(Modes::Q65);
-  ui->cbAutoSeq->setChecked(true);
+  if (!m_externalModeSwitch) ui->cbAutoSeq->setChecked(true);
   fast_config(false);
   WSPR_config(false);
   setup_status_bar(true);
@@ -11497,7 +11613,7 @@ void MainWindow::on_actionMSK144_triggered()
   m_toneSpacing=0.0;
   WSPR_config(false);
   VHF_features_enabled(true);
-  ui->cbAutoSeq->setChecked(true);
+  if (!m_externalModeSwitch) ui->cbAutoSeq->setChecked(true);
   m_bFastMode=true;
   m_bFast9=false;
   ui->sbTR->values ({5, 10, 15, 30});
@@ -11512,8 +11628,11 @@ void MainWindow::on_actionMSK144_triggered()
   ui->cbShMsgs->setChecked(m_bShMsgs);
   m_wideGraph->hide();
   m_fastGraph->showNormal();
-  ui->TxFreqSpinBox->setValue(1500);
-  ui->RxFreqSpinBox->setValue(1500);
+  if (!m_externalModeSwitch)
+    {
+      ui->TxFreqSpinBox->setValue(1500);
+      ui->RxFreqSpinBox->setValue(1500);
+    }
   ui->RxFreqSpinBox->setMinimum(1400);
   ui->RxFreqSpinBox->setMaximum(1600);
   ui->RxFreqSpinBox->setSingleStep(10);
@@ -12397,7 +12516,56 @@ void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const&
         }
       }
     }
+
+    if (!alc_label.isVisible ())
+      {
+        statusBar ()->addPermanentWidget (&alc_label);
+        alc_label.show ();
+      }
+    if (s.ptt () && m_transmitting && s.alc () >= 0)
+      {
+        alc_label.setText (tr ("ALC: %1%").arg (s.alc ()));
+        if (s.alc () > m_config.alc_threshold ())
+          {
+            alc_label.setStyleSheet (
+                "QLabel{color: #ffffff; background-color: #ff0000}");
+          }
+        else if (s.alc () > 0)
+          {
+            alc_label.setStyleSheet (
+                "QLabel{color: #000000; background-color: #ffff00}");
+          }
+        else
+          {
+            alc_label.setStyleSheet ({});
+          }
+      }
+    else
+      {
+        alc_label.setText (s.alc () < 0 ? tr ("ALC: n/a") : tr ("ALC: --"));
+        alc_label.setStyleSheet ({});
+      }
   }
+
+  auto const alc_control_active = m_config.auto_reduce_tx_gain_on_alc ()
+      && s.ptt () && m_transmitting;
+  auto const alc_decision = m_alcGainController.observe (
+      s.alc (), alc_control_active, m_config.alc_threshold (),
+      ui->outAttenuation->value (), ui->outAttenuation->maximum ());
+  if (AlcGainController::Action::Reduce == alc_decision.action)
+    {
+      ui->outAttenuation->setValue (alc_decision.attenuation_tenths_db);
+      showStatusMessage (
+          tr ("ALC %1%; reduced Tx digital gain to -%2 dB.")
+              .arg (s.alc ())
+              .arg (alc_decision.attenuation_tenths_db / 10., 0, 'f', 1));
+    }
+  else if (AlcGainController::Action::AtLimit == alc_decision.action)
+    {
+      on_stopTxButton_clicked ();
+      showStatusMessage (
+          tr ("Transmission halted: ALC remained high at minimum Tx digital gain."));
+    }
 
   m_rigState = s;
   auto old_freqNominal = m_freqNominal;
@@ -12452,6 +12620,43 @@ void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const&
       }
       if (m_astroWidget) m_astroWidget->nominal_frequency (m_freqNominal, m_freqTxNominal);
   }
+
+  if (m_centeredRxPending)
+    {
+      // The receive-only command leaves VFO B in the cached transceiver
+      // state. Preserve that value while receive-dial feedback settles.
+      m_freqTxNominal = m_centeredRxPreservedTxDial;
+      if (m_astroWidget)
+        {
+          m_astroWidget->nominal_frequency (m_freqNominal, m_freqTxNominal);
+        }
+
+      auto const dial_error = m_freqNominal > m_centeredRxRequestedDial
+        ? m_freqNominal - m_centeredRxRequestedDial
+        : m_centeredRxRequestedDial - m_freqNominal;
+      if (dial_error <= 100)
+        {
+          quint32 realized_rx_df {0};
+          if (!CenteredRxPassbandPolicy::realized_df (
+                m_centeredRxTargetFrequency, m_freqNominal
+                , ui->RxFreqSpinBox->minimum (), ui->RxFreqSpinBox->maximum ()
+                , &realized_rx_df))
+            {
+              finishExternalRxPassband (
+                false, tr ("the realized receive offset is outside FT8 range"));
+            }
+          else
+            {
+              ui->RxFreqSpinBox->setValue (static_cast<int> (realized_rx_df));
+              statusUpdate ();
+              showStatusMessage (
+                tr ("Rx passband centered at %1 Hz; split Tx VFO preserved.")
+                  .arg (realized_rx_df));
+              finishExternalRxPassband (true, {}, realized_rx_df);
+            }
+        }
+    }
+
   // ensure frequency display is correct
   if (m_astroWidget && old_state.ptt () != s.ptt ()) setRig ();
 
@@ -12463,6 +12668,11 @@ void MainWindow::handle_transceiver_update (Transceiver::TransceiverState const&
 
 void MainWindow::handle_transceiver_failure (QString const& reason)
 {
+  if (m_centeredRxPending)
+    {
+      finishExternalRxPassband (
+        false, tr ("rig control failed during the receive move"));
+    }
   update_dynamic_property (ui->readFreq, "state", "error");
   ui->readFreq->setEnabled (true);
   on_stopTxButton_clicked ();
@@ -13165,6 +13375,365 @@ void MainWindow::rollbackExternalStationState (
   timer->start ();
 }
 
+void MainWindow::externalRxFrequency (
+  Frequency expected_dial_frequency, QString const& expected_mode
+  , quint32 requested_rx_df)
+{
+  if (!m_config.accept_external_decodes ())
+    {
+      showStatusMessage (
+        tr ("Ignored external Rx frequency: trusted external decodes are disabled."));
+      return;
+    }
+  if (!ExternalRxFrequencyPolicy::context_matches (
+        m_freqNominal, m_mode, expected_dial_frequency, expected_mode))
+    {
+      showStatusMessage (
+        tr ("Ignored external Rx frequency: WSJT-X is on another dial or mode."));
+      return;
+    }
+  if (!ExternalRxFrequencyPolicy::station_is_safe (
+        m_transmitting, m_tune, m_tx_when_ready, m_rigState.ptt ()))
+    {
+      showStatusMessage (
+        tr ("Ignored external Rx frequency while transmit activity is pending."));
+      return;
+    }
+  if (!ExternalRxFrequencyPolicy::offset_is_in_range (
+        requested_rx_df, ui->RxFreqSpinBox->minimum ()
+        , ui->RxFreqSpinBox->maximum ()))
+    {
+      showStatusMessage (
+        tr ("Ignored external Rx frequency outside the active mode range."));
+      return;
+    }
+
+  ui->RxFreqSpinBox->setValue (static_cast<int> (requested_rx_df));
+  showStatusMessage (
+    tr ("Rx frequency set to %1 Hz by the trusted local roster.")
+      .arg (requested_rx_df));
+}
+
+void MainWindow::finishExternalRxPassband (
+  bool accepted, QString const& reason, quint32 applied_rx_df)
+{
+  auto const action_id = m_centeredRxActionId;
+  auto const tx_dial = m_centeredRxPreservedTxDial
+    ? m_centeredRxPreservedTxDial : m_rigState.tx_frequency ();
+  m_centeredRxPending = false;
+  m_centeredRxActionId.clear ();
+  m_centeredRxTargetFrequency = 0;
+  m_centeredRxRequestedDial = 0;
+  m_centeredRxPreservedTxDial = 0;
+
+  m_messageClient->external_rx_passband_ack (
+    action_id, accepted, reason, m_freqNominal, m_mode, applied_rx_df, tx_dial);
+}
+
+void MainWindow::externalRxPassband (
+  QString const& action_id, Frequency expected_rx_dial
+  , QString const& expected_mode, Frequency target_frequency
+  , quint32 requested_rx_df)
+{
+  auto reject = [=] (QString const& reason)
+    {
+      m_messageClient->external_rx_passband_ack (
+        action_id, false, reason, m_freqNominal, m_mode
+        , static_cast<quint32> (ui->RxFreqSpinBox->value ())
+        , m_rigState.tx_frequency ());
+      showStatusMessage (tr ("Ignored centered Rx request: %1.").arg (reason));
+    };
+
+  if (action_id.trimmed ().isEmpty ())
+    {
+      reject (tr ("the request has no action identifier"));
+      return;
+    }
+  if (!m_config.accept_external_decodes ())
+    {
+      reject (tr ("trusted external decodes are disabled"));
+      return;
+    }
+  if (!m_config.center_rx_passband ())
+    {
+      reject (tr ("Center Rx passband is disabled"));
+      return;
+    }
+  if (m_centeredRxPending)
+    {
+      reject (tr ("another receive move is still pending"));
+      return;
+    }
+  if (!ExternalRxFrequencyPolicy::context_matches (
+        m_freqNominal, m_mode, expected_rx_dial, expected_mode))
+    {
+      reject (tr ("WSJT-X is on another dial or mode"));
+      return;
+    }
+  if ("FT8" != m_mode || SpecOp::NONE != m_specOp)
+    {
+      reject (tr ("the feature is limited to ordinary FT8"));
+      return;
+    }
+  if (!ExternalRxFrequencyPolicy::station_is_safe (
+        m_transmitting, m_tune, m_tx_when_ready, m_rigState.ptt ()))
+    {
+      reject (tr ("transmit activity is pending"));
+      return;
+    }
+  if (!CenteredRxPassbandPolicy::station_is_ready (
+        m_config.is_transceiver_online (), m_monitoring
+        , m_config.split_mode (), m_rigState.split ()
+        , m_rigState.tx_frequency ()))
+    {
+      reject (tr ("monitoring with active Rig split is required"));
+      return;
+    }
+
+  CenteredRxPassbandPolicy::Plan plan;
+  if (!CenteredRxPassbandPolicy::make_plan (
+        m_freqNominal, target_frequency, requested_rx_df
+        , ui->RxFreqSpinBox->minimum (), ui->RxFreqSpinBox->maximum (), &plan))
+    {
+      reject (tr ("the requested target is outside the local FT8 passband"));
+      return;
+    }
+
+  m_centeredRxPending = true;
+  m_centeredRxActionId = action_id;
+  m_centeredRxTargetFrequency = plan.target_frequency;
+  m_centeredRxRequestedDial = plan.rx_dial_frequency;
+  m_centeredRxPreservedTxDial = m_rigState.tx_frequency ();
+
+  if (m_freqNominal == plan.rx_dial_frequency)
+    {
+      ui->RxFreqSpinBox->setValue (static_cast<int> (plan.rx_df));
+      statusUpdate ();
+      finishExternalRxPassband (true, {}, plan.rx_df);
+      return;
+    }
+
+  // Completion is acknowledged from rig feedback so the external receiver
+  // cannot narrow its filter around the old dial frequency.
+  m_config.transceiver_frequency (
+    plan.rx_dial_frequency + m_astroCorrection.rx);
+  QTimer::singleShot (3000, this, [this, action_id]
+    {
+      if (m_centeredRxPending && m_centeredRxActionId == action_id)
+        {
+          finishExternalRxPassband (
+            false, tr ("the receive VFO move did not complete"));
+          showStatusMessage (tr ("Centered Rx request timed out."));
+        }
+    });
+}
+
+void MainWindow::externalQueueCaller (
+  QString const& action_id, QString const& source
+  , Frequency dial_frequency, QString const& protocol_mode
+  , quint64 slot_epoch_ms, qint32 snr, double delta_time
+  , quint32 delta_frequency, QString const& mode_marker
+  , QString const& message, bool low_confidence)
+{
+  auto acknowledge = [=] (
+      bool accepted, QString const& reason
+      , QString const& canonical_line = QString {}
+      , bool displayed = false, bool logged = false
+      , QString const& callsign = QString {}) {
+    m_messageClient->external_queue_caller_ack (
+      action_id, accepted, reason, dial_frequency, protocol_mode
+      , canonical_line, displayed, logged, callsign
+      , static_cast<quint32> (m_standardCallerQueue.waitingCount ()));
+  };
+  auto reject = [&acknowledge] (QString const& reason) {
+    acknowledge (false, reason);
+  };
+
+  auto const now = QDateTime::currentDateTimeUtc ();
+  for (auto it = m_externalQueueActions.begin ();
+       it != m_externalQueueActions.end ();)
+    {
+      if (it.value () < now) it = m_externalQueueActions.erase (it);
+      else ++it;
+    }
+
+  static QRegularExpression const action_id_re {
+    R"(^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$)"};
+  static QRegularExpression const control_character_re {R"([\x00-\x1f\x7f])"};
+  if (!action_id_re.match (action_id).hasMatch ())
+    {
+      reject ("invalid action id");
+      return;
+    }
+  if (m_externalQueueActions.contains (action_id))
+    {
+      reject ("duplicate caller queue action id");
+      return;
+    }
+  // Keep queue offers independent of ExternalDecode action ids: a rejected
+  // offer must still be able to take the ordinary fail-closed Quick Call path.
+  m_externalQueueActions.insert (action_id, now.addSecs (300));
+
+  if (!m_config.accept_external_decodes ()
+      || !m_config.external_decode_quick_call () || !m_config.quick_call ())
+    {
+      reject ("trusted external Quick Call is disabled");
+      return;
+    }
+  if (m_externalDecodePending || m_externalTxPlanPending)
+    {
+      reject ("another external station action is being prepared");
+      return;
+    }
+  if (source.isEmpty () || source.size () > 128
+      || source.contains (control_character_re))
+    {
+      reject ("invalid external caller source");
+      return;
+    }
+  if (protocol_mode != "FT8" || m_mode != "FT8"
+      || m_freqNominal != dial_frequency || mode_marker != "~")
+    {
+      reject ("caller does not match the active ordinary FT8 dial and mode");
+      return;
+    }
+  if (!standardCallerQueueEnabled () || m_standardCallerQueue.isPaused ()
+      || !m_standardQueueStarted
+      || (!m_standardCallerQueue.hasActiveCaller ()
+          && !m_standardCallerQueue.waitingCount ()))
+    {
+      reject ("standard caller queue is not active");
+      return;
+    }
+  if (!m_monitoring || m_tune || m_diskData || m_bFastMode
+      || SpecOp::NONE != m_specOp)
+    {
+      reject ("WSJT-X is not in a live ordinary FT8 queue run");
+      return;
+    }
+  if (low_confidence)
+    {
+      reject ("low-confidence external callers cannot enter the queue");
+      return;
+    }
+  if (!ExternalDecodePolicy::receive_offset_is_valid_for_mode (
+        protocol_mode, delta_frequency))
+    {
+      reject ("external caller offset is outside the FT8 range");
+      return;
+    }
+  if (slot_epoch_ms > static_cast<quint64> (std::numeric_limits<qint64>::max ()))
+    {
+      reject ("invalid caller slot time");
+      return;
+    }
+  auto const slot_time = QDateTime::fromMSecsSinceEpoch (
+    static_cast<qint64> (slot_epoch_ms), Qt::UTC);
+  if (!slot_time.isValid ())
+    {
+      reject ("invalid caller slot time");
+      return;
+    }
+  auto const text = message.trimmed ();
+  if (text.isEmpty () || text != message || text != text.toUpper ()
+      || text.size () > 37 || text.contains (control_character_re))
+    {
+      reject ("external caller text is not canonical WSJT-X text");
+      return;
+    }
+
+  auto const canonical_line = decode_line (
+    slot_time.time (), snr, delta_time, delta_frequency, mode_marker, text);
+  DecodedText decoded {canonical_line, DecodedText::Source::External};
+  QString caller;
+  QString caller_detail;
+  decoded.deCallAndGrid (caller, caller_detail);
+  auto const addressed_call =
+    StandardCallerQueueModel::normalizedCallsign (decoded.call ());
+  auto const configured_call =
+    StandardCallerQueueModel::normalizedCallsign (m_config.my_callsign ());
+  auto const configured_base =
+    StandardCallerQueueModel::normalizedCallsign (m_baseCall);
+  auto const normalized_caller =
+    StandardCallerQueueModel::normalizedCallsign (caller);
+  auto const active = m_standardCallerQueue.activeCaller ();
+  auto const active_caller = active
+    ? StandardCallerQueueModel::normalizedCallsign (active->callsign)
+    : QString {};
+  auto const message_words = decoded.messageWords ();
+  auto const exchange = message_words.size () > 4
+    ? message_words.at (4) : QString {};
+  bool report_ok {false};
+  auto const report = exchange.toInt (&report_ok);
+  auto const initial_response = exchange.isEmpty ()
+    || exchange.contains (grid_regexp)
+    || (report_ok && report >= -50 && report <= 49);
+  if (!decoded.isStandardMessage ()
+      || (addressed_call != configured_call
+          && addressed_call != configured_base)
+      || !initial_response || !Radio::is_callsign (caller)
+      || normalized_caller == configured_call
+      || normalized_caller == configured_base
+      || (!active_caller.isEmpty () && normalized_caller == active_caller))
+    {
+      reject ("decode is not a standard initial reply from another caller");
+      return;
+    }
+
+  auto const disposition =
+    m_standardCallerQueue.enqueueCaller (makeStandardQueuedCaller (decoded));
+  using Disposition = StandardCallerQueueModel::CandidateDisposition;
+  if (Disposition::QueueFull == disposition)
+    {
+      reject ("standard caller queue is full");
+      return;
+    }
+  if (Disposition::ClosedCaller == disposition)
+    {
+      reject ("caller is already completed in this queue run");
+      return;
+    }
+  if (Disposition::ActiveCaller == disposition)
+    {
+      reject ("caller is already active");
+      return;
+    }
+  if (Disposition::Collected != disposition
+      && Disposition::UpdatedCandidate != disposition)
+    {
+      reject ("caller is not eligible for the standard queue");
+      return;
+    }
+
+  QTextCursor existing_start {ui->decodedTextBrowser->document ()};
+  existing_start.movePosition (QTextCursor::End);
+  auto const already_displayed = !ui->decodedTextBrowser->document ()
+    ->find (canonical_line, existing_start, QTextDocument::FindBackward).isNull ();
+  auto displayed = already_displayed;
+  auto logged = m_externalLoggedLines.contains (canonical_line);
+  if (!already_displayed)
+    {
+      ui->decodedTextBrowser->displayDecodedText (
+        decoded, m_config.my_callsign (), protocol_mode, m_config.DXCC ()
+        , m_logBook, m_config.bands ()->find (dial_frequency), m_config.ppfx ());
+      displayed = true;
+      logged = write_all_impl (
+        "Rx", canonical_line, slot_time, dial_frequency, protocol_mode);
+      if (logged) m_externalLoggedLines.insert (canonical_line);
+    }
+  m_externalHistoryLines.insert (canonical_line);
+  updateStandardCallerQueueUi ();
+  showStatusMessage (
+    Disposition::Collected == disposition
+      ? tr ("Added %1 to Caller Queue from the trusted local roster.").arg (caller)
+      : tr ("Refreshed %1 in Caller Queue from the trusted local roster.").arg (caller));
+  qInfo () << (Disposition::Collected == disposition
+                  ? "queued trusted external caller"
+                  : "refreshed trusted external caller")
+           << action_id << source << canonical_line;
+  acknowledge (true, QString {}, canonical_line, displayed, logged, caller);
+}
+
 void MainWindow::externalDecode (QString const& action_id, QString const& source
                                  , Frequency dial_frequency, QString const& protocol_mode
                                  , quint64 slot_epoch_ms, qint32 snr, double delta_time
@@ -13272,10 +13841,10 @@ void MainWindow::externalDecode (QString const& action_id, QString const& source
       reject ("station preparation requires active WSJT-X CAT and monitoring");
       return;
     }
-  if (delta_frequency < static_cast<quint32> (ui->RxFreqSpinBox->minimum ())
-      || delta_frequency > static_cast<quint32> (ui->RxFreqSpinBox->maximum ()))
+  if (!ExternalDecodePolicy::receive_offset_is_valid_for_mode (
+        protocol_mode, delta_frequency))
     {
-      reject ("external decode receive offset is outside the active mode range");
+      reject ("external decode receive offset is outside the target mode range");
       return;
     }
   if (slot_epoch_ms > static_cast<quint64> (std::numeric_limits<qint64>::max ()))

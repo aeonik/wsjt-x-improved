@@ -42,6 +42,7 @@
 #include "Configuration.hpp"
 #include "WSPR/WSPRBandHopping.hpp"
 #include "Transceiver/Transceiver.hpp"
+#include "Transceiver/AlcGainController.hpp"
 #include "DisplayManual.hpp"
 #include "Network/PSKReporter.hpp"
 #include "Network/Cloudlog.hpp"
@@ -519,6 +520,11 @@ private:
   Frequency m_freqNominal;
   Frequency m_freqNominalPeriod;
   Frequency m_freqTxNominal;
+  bool m_centeredRxPending {false};
+  QString m_centeredRxActionId;
+  Frequency m_centeredRxTargetFrequency {0};
+  Frequency m_centeredRxRequestedDial {0};
+  Frequency m_centeredRxPreservedTxDial {0};
   Astro::Correction m_astroCorrection;
   bool m_reverse_Doppler;
 
@@ -704,9 +710,11 @@ private:
   QLabel last_tx_label;
   QLabel auto_tx_label;
   QLabel band_hopping_label;
+  QLabel alc_label;
   QLabel ndecodes_label;
   QProgressBar progressBar;
   QLabel watchdog_label;
+  AlcGainController m_alcGainController;
 
   QFuture<void> m_wav_future;
   QFutureWatcher<void> m_wav_future_watcher;
@@ -922,6 +930,7 @@ private:
     Frequency prior_tx_dial {0};
   };
   QHash<QString, QDateTime> m_externalDecodeActions;
+  QHash<QString, QDateTime> m_externalQueueActions;
   QHash<QString, ExternalDecodeRecord> m_externalDecodeLines;
   QSet<QString> m_externalHistoryLines;
   QSet<QString> m_externalLoggedLines;
@@ -963,12 +972,28 @@ private:
                        , QString const& message, bool low_confidence
                        , bool quick_call_requested
                        , bool station_prepare_requested);
+  void externalQueueCaller (
+    QString const& action_id, QString const& source
+    , Frequency dial_frequency, QString const& protocol_mode
+    , quint64 slot_epoch_ms, qint32 snr, double delta_time
+    , quint32 delta_frequency, QString const& mode_marker
+    , QString const& message, bool low_confidence);
   void externalQsoContinuation (
     QString const& action_id, QString const& source
     , Frequency dial_frequency, QString const& protocol_mode
     , quint64 slot_epoch_ms, qint32 snr, double delta_time
     , quint32 delta_frequency, QString const& mode_marker
     , QString const& message, bool low_confidence);
+  void externalRxFrequency (Frequency expected_dial_frequency
+                            , QString const& expected_mode
+                            , quint32 requested_rx_df);
+  void externalRxPassband (QString const& action_id
+                           , Frequency expected_rx_dial
+                           , QString const& expected_mode
+                           , Frequency target_frequency
+                           , quint32 requested_rx_df);
+  void finishExternalRxPassband (bool accepted, QString const& reason
+                                 , quint32 applied_rx_df = 0);
   void externalTxPlan (QString const& action_id, Frequency dial_frequency
                        , QString const& protocol_mode, quint32 requested_tx_df);
   void rollbackExternalStationState (
@@ -1045,6 +1070,7 @@ private:
   bool standardCallerQueueOwnsCurrentDecode ();
   void standardCallerQueueTransmissionStarted ();
   bool standardCallerQueueAllowsManualMessage (DecodedText const&);
+  QueuedCaller makeStandardQueuedCaller (DecodedText const&) const;
   void collectStandardCallerQueueCandidate (DecodedText const&);
   void observeStandardCallerQueueDecode (DecodedText const&);
   void finalizeStandardCallerQueueDecodeBatch ();
