@@ -272,6 +272,7 @@ set (wsjtx_CXXSRCS
   Modulator/Modulator.cpp
   Detector/Detector.cpp
   widgets/logqso.cpp
+  widgets/AudioAlertSequence.cpp
   widgets/displaytext.cpp
   Decoder/decodedtext.cpp
   getfile.cpp

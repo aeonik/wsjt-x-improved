@@ -1,0 +1,42 @@
+// Status=edited
+= Audio Alert Playback Lifecycle
+
+== Problem
+
+`DisplayText::AudioAlerts()` used to allocate twelve `QFile` objects every
+time its timer fired, even though at most one sound could be played.  Those
+objects were parented to the long-lived decode display.  Cleanup existed only
+in the Windows branch, so Linux and macOS retained every allocation until the
+display was destroyed.
+
+After scanning the twelve alert categories, the single-shot timer also
+restarted itself unconditionally.  With audio alerts enabled this caused an
+idle callback every 1.25 seconds for the lifetime of the application.  On
+non-Windows systems each callback retained twelve more objects.  The resulting
+heap growth made long-running instances increasingly sluggish.
+
+== Fix
+
+`AudioAlertSequence` owns the finite priority cursor for one decode batch and
+returns only the next pending sound and its delay.  It preserves the existing
+priority and suppression rules, such as suppressing an on-band DXCC alert when
+the broader new-DXCC alert is played.  The sequence is reset at the decode
+period boundary.
+
+`DisplayText::AudioAlerts()` now stops its timer when the finite sequence is
+empty.  The next decode period starts a new sequence.  Linux and macOS use the
+existing `QSound::play()` path without creating `QFile` objects.  Windows
+creates one `QAudioOutput` and one child `QFile` only for the selected sound;
+the output and its child are released when playback becomes idle or stops.
+
+The alert sequence has no ownership of the decoded-text document and does not
+change alert detection, voice selection, sound priority, or decode display
+retention.  The existing 5000-block display limit remains unchanged.
+
+== Regression coverage
+
+`test_audio_alert_sequence` verifies that an empty or exhausted sequence
+remains stopped, alert ordering and delays are deterministic, broader alerts
+suppress redundant on-band alerts, and a new decode period restarts the
+priority scan.  Long-running validation should additionally confirm stable
+resident memory with audio alerts enabled and repeated decode periods.

@@ -71,7 +71,7 @@ include::install-from-source.adoc[]
 Select *Settings* from the *File* menu or by typing *F2*.  (On
 Macintosh select *Preferences* from the _WSJT-X_ menu, or use the
 keyboard shortcut *Cmd+,*).  The following sections describe setup
-options available on eight tabs selectable near the top of the window.
+options available on nine tabs selectable near the top of the window.
 
 [[GENERAL]]
 === General
@@ -84,6 +84,10 @@ include::settings-radio.adoc[]
 [[AUDIO]]
 === Audio
 include::settings-audio.adoc[]
+
+[[ALERTS]]
+=== Alerts
+include::settings-alerts.adoc[]
 
 [[TXMACROS]]
 === Tx Macros

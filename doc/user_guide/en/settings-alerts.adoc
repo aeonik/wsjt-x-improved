@@ -1,0 +1,11 @@
+// Status=edited
+
+Select the *Alerts* tab to configure optional spoken notifications for
+decoded activity.  Select a voice, enable the categories of interest, and use
+*Enable Audio Alerts* as the master switch.  Alerts found in one decode period
+are played once in priority order; when that finite set has finished, playback
+waits for another decode period.
+
+Audio alerts are sent to the computer's default playback device.  Do not
+enable them when that same device feeds the transmitter, since notification
+audio could then be transmitted on the air.
