@@ -6,6 +6,7 @@
 #include <QScopedPointer>
 #include <QDir>
 #include <QHash>
+#include <QTimer>
 #include <QVariant>
 #include "WFPalette.hpp"
 
@@ -94,6 +95,9 @@ private slots:
 
 private:
   void readPalette ();
+  void redrawSpectrum ();
+  void scheduleSpectrumRedraw ();
+  void scheduleWaterfallReplot ();
   void setRxRange ();
   void replot();
 
@@ -103,6 +107,8 @@ private:
   QDir m_palettes_path;
   WFPalette m_userPalette;
   QHash<QString, QVariant> m_fMinPerBand;
+  QTimer m_spectrumRedrawTimer;
+  QTimer m_waterfallReplotTimer;
 
   double m_tr0;
   double m_TRperiod;

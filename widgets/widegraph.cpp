@@ -25,6 +25,13 @@ WideGraph::WideGraph(QSettings * settings, QWidget *parent) :
 {
   ui->setupUi(this);
 
+  m_waterfallReplotTimer.setSingleShot (true);
+  m_waterfallReplotTimer.setInterval (40);
+  connect (&m_waterfallReplotTimer, &QTimer::timeout, this, &WideGraph::replot);
+  m_spectrumRedrawTimer.setSingleShot (true);
+  m_spectrumRedrawTimer.setInterval (16);
+  connect (&m_spectrumRedrawTimer, &QTimer::timeout, this, &WideGraph::redrawSpectrum);
+
   setWindowTitle (QApplication::applicationName () + " - " + tr ("Wide Graph"));
   setWindowFlags (Qt::WindowCloseButtonHint | Qt::WindowMinimizeButtonHint);
   setMaximumWidth (MAX_SCREENSIZE);
@@ -499,39 +506,52 @@ bool WideGraph::useRef()                                              //Flatten
 
 void WideGraph::replot()
 {
+  m_waterfallReplotTimer.stop ();
   if(ui->widePlot->scaleOK()) ui->widePlot->replot();
+}
+
+void WideGraph::scheduleWaterfallReplot ()
+{
+  if(ui->widePlot->scaleOK()) m_waterfallReplotTimer.start ();
+}
+
+void WideGraph::scheduleSpectrumRedraw ()
+{
+  if(!ui->widePlot->TotalPower() && ui->widePlot->scaleOK()) {
+    m_spectrumRedrawTimer.start ();
+  }
+}
+
+void WideGraph::redrawSpectrum ()
+{
+  m_spectrumRedrawTimer.stop ();
+  if(ui->widePlot->TotalPower() || !ui->widePlot->scaleOK()) return;
+  ui->widePlot->draw(m_swide,false,false);
+  if(m_mode=="Q65") ui->widePlot->draw(m_swide,false,true);
 }
 
 void WideGraph::on_gainSlider_valueChanged(int value)                 //Gain
 {
   ui->widePlot->setPlotGain(value);
-  replot();
+  scheduleWaterfallReplot ();
 }
 
 void WideGraph::on_zeroSlider_valueChanged(int value)                 //Zero
 {
   ui->widePlot->setPlotZero(value);
-  replot();
+  scheduleWaterfallReplot ();
 }
 
 void WideGraph::on_gain2dSlider_valueChanged(int value)               //Gain2
 {
   ui->widePlot->setPlot2dGain(value);
-  if(ui->widePlot->TotalPower()) return;
-  if(ui->widePlot->scaleOK ()) {
-    ui->widePlot->draw(m_swide,false,false);
-    if(m_mode=="Q65") ui->widePlot->draw(m_swide,false,true);
-  }
+  scheduleSpectrumRedraw ();
 }
 
 void WideGraph::on_zero2dSlider_valueChanged(int value)               //Zero2
 {
   ui->widePlot->setPlot2dZero(value);
-  if(ui->widePlot->TotalPower()) return;
-  if(ui->widePlot->scaleOK ()) {
-    ui->widePlot->draw(m_swide,false,false);
-    if(m_mode=="Q65") ui->widePlot->draw(m_swide,false,true);
-  }
+  scheduleSpectrumRedraw ();
 }
 
 void WideGraph::setSuperFox(bool b)

@@ -9,6 +9,7 @@
 #include <QDebug>
 #include "qt_helpers.hpp"
 #include "commons.h"
+#include "WaterfallUpdatePolicy.hpp"
 #include "moc_plotter.cpp"
 #include <fstream>
 #include <iostream>
@@ -146,6 +147,7 @@ void CPlotter::paintEvent(QPaintEvent *)                                // paint
 void CPlotter::draw(float swide[], bool bScroll, bool bRed)
 {
   if (!m_TRperiod) return;      // not ready to plot yet
+  bool const liveRow = WaterfallUpdatePolicy::isLiveRow (bScroll, m_bReplot);
   int j,j0;
   float y,y2,ymin;
   double fac = sqrt(m_binsPerPixel*m_waterfallAvg/15.0);
@@ -156,7 +158,7 @@ void CPlotter::draw(float swide[], bool bScroll, bool bRed)
   m_bReference0=m_bReference;
 
 //move current data down one line (must do this before attaching a QPainter object)
-  if(bScroll and !m_bReplot) m_WaterfallPixmap.scroll(0,1,0,0,m_w,m_h1);
+  if(liveRow) m_WaterfallPixmap.scroll(0,1,0,0,m_w,m_h1);
   QPainter painter1(&m_WaterfallPixmap);
   if(m_bFirst or bRed or !m_bQ65_Sync or m_mode!=m_mode0
      or m_bResized or m_rxFreq!=m_rxFreq0) {
@@ -199,6 +201,8 @@ void CPlotter::draw(float swide[], bool bScroll, bool bRed)
   if(swide[0]>1.4e30) painter1.setPen(Qt::red);
   if(!m_bReplot) {
     m_j=0;
+  }
+  if(liveRow) {
     int irow=-1;
     plotsave_(swide,&m_w,&m_h1,&irow);
   }
@@ -211,7 +215,7 @@ void CPlotter::draw(float swide[], bool bScroll, bool bRed)
     if (swide[i]<1.e29) painter1.setPen(g_ColorTbl[y1]);
     painter1.drawPoint(i,m_j);
   }
-  m_line++;
+  if(liveRow) m_line++;
 
   float y2min=1.e30;
   float y2max=-1.e30;
@@ -259,25 +263,27 @@ void CPlotter::draw(float swide[], bool bScroll, bool bRed)
   }
   if(m_bReplot and m_mode!="Q65") return;
 
-  if(swide[0]>1.0e29) m_line=0;
-  if(m_mode=="FT4" and m_line==34) m_line=0;
-  if(m_mode=="FT2" and m_line==17) m_line=0;
-  if(m_line == painter1.fontMetrics ().height () && m_timestamp!=0) {
-    painter1.setPen(Qt::white);
-    QString t;
-    if(m_nUTC<0) {
-      auto start = qt_truncate_date_time_to (QDateTime::currentDateTimeUtc(), m_TRperiod * 1e3)
-        .toString (m_TRperiod < 60. ? "hh:mm:ss" : "hh:mm");
-      t = QString {"%1    %2"}.arg (start, m_rxBand);
-    } else {
-      auto hr = m_nUTC / 10000;
-      auto start = QTime {hr, (m_nUTC - 10000 * hr) / 100, m_nUTC % 100}
-         .toString (m_TRperiod < 60. ? "hh:mm:ss" : "hh:mm");
-      t = QString {"%1    %2"}.arg (start).arg (m_rxBand);
+  if(liveRow) {
+    if(swide[0]>1.0e29) m_line=0;
+    if(m_mode=="FT4" and m_line==34) m_line=0;
+    if(m_mode=="FT2" and m_line==17) m_line=0;
+    if(m_line == painter1.fontMetrics ().height () && m_timestamp!=0) {
+      painter1.setPen(Qt::white);
+      QString t;
+      if(m_nUTC<0) {
+        auto start = qt_truncate_date_time_to (QDateTime::currentDateTimeUtc(), m_TRperiod * 1e3)
+          .toString (m_TRperiod < 60. ? "hh:mm:ss" : "hh:mm");
+        t = QString {"%1    %2"}.arg (start, m_rxBand);
+      } else {
+        auto hr = m_nUTC / 10000;
+        auto start = QTime {hr, (m_nUTC - 10000 * hr) / 100, m_nUTC % 100}
+           .toString (m_TRperiod < 60. ? "hh:mm:ss" : "hh:mm");
+        t = QString {"%1    %2"}.arg (start).arg (m_rxBand);
+      }
+      QRect rect{5, -2, m_w-10, painter1.fontMetrics().ascent()};
+      QRect boundingRect;
+      painter1.drawText(rect, m_timestamp==2?0x0082:0x0081,t, &boundingRect);
     }
-    QRect rect{5, -2, m_w-10, painter1.fontMetrics().ascent()};
-    QRect boundingRect;
-    painter1.drawText(rect, m_timestamp==2?0x0082:0x0081,t, &boundingRect);
   }
 
   if(m_mode=="JT4" or (m_mode=="Q65" and m_nSubMode>=3)) {
