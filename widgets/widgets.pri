@@ -1,6 +1,6 @@
 SOURCES += \
   widgets/astro.cpp widgets/LettersSpinBox.cpp \
-  widgets/logqso.cpp widgets/displaytext.cpp \
+  widgets/logqso.cpp widgets/AudioAlertSequence.cpp widgets/displaytext.cpp \
   widgets/meterwidget.cpp widgets/signalmeter.cpp \
   widgets/plotter.cpp widgets/widegraph.cpp widgets/about.cpp \
   widgets/mainwindow.cpp widgets/messageaveraging.cpp \
@@ -21,7 +21,7 @@ SOURCES += \
 HEADERS  += \
   widgets/mainwindow.h widgets/plotter.h \
   widgets/about.h widgets/widegraph.h  \
-  widgets/displaytext.h widgets/logqso.h widgets/LettersSpinBox.hpp \
+  widgets/displaytext.h widgets/AudioAlertSequence.hpp widgets/logqso.h widgets/LettersSpinBox.hpp \
   widgets/FrequencyLineEdit.hpp widgets/FrequencyDeltaLineEdit.hpp widgets/signalmeter.h \
   widgets/meterwidget.h widgets/messageaveraging.h \
   widgets/activeStations.h \

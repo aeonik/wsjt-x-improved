@@ -55,3 +55,10 @@ add_executable (test_alc_gain_controller
   )
 target_link_libraries (test_alc_gain_controller Qt5::Test)
 add_test (test_alc_gain_controller test_alc_gain_controller)
+
+add_executable (test_audio_alert_sequence
+  test_audio_alert_sequence.cpp
+  ../widgets/AudioAlertSequence.cpp
+  )
+target_link_libraries (test_audio_alert_sequence Qt5::Test)
+add_test (test_audio_alert_sequence test_audio_alert_sequence)

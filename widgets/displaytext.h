@@ -9,6 +9,8 @@
 #include <QString>
 #include <QTimer>
 
+#include "AudioAlertSequence.hpp"
+
 class QAction;
 class Configuration;
 class LogBook;
@@ -54,6 +56,7 @@ public:
 private:
   void AudioAlerts();
   QTimer alertsTimer;
+  AudioAlertSequence alert_sequence_;
   QString leftJustifyAppendage (QString message, QString const& appendage) const;
   void mouseDoubleClickEvent (QMouseEvent *) override;
 
