@@ -21,7 +21,7 @@ SOURCES += \
 HEADERS  += \
   widgets/mainwindow.h widgets/plotter.h \
   widgets/about.h widgets/widegraph.h  \
-  widgets/displaytext.h widgets/AudioAlertSequence.hpp widgets/logqso.h widgets/LettersSpinBox.hpp \
+  widgets/displaytext.h widgets/AudioAlertSequence.hpp widgets/logqso.h widgets/LogQsoAutomation.hpp widgets/LettersSpinBox.hpp \
   widgets/FrequencyLineEdit.hpp widgets/FrequencyDeltaLineEdit.hpp widgets/signalmeter.h \
   widgets/meterwidget.h widgets/messageaveraging.h \
   widgets/activeStations.h \

@@ -13,6 +13,14 @@ More elaborate logging capabilities are supported by third party
 applications like {jtalert}, which can log QSOs automatically to other
 applications including {hrd}, {dxlsuite}, and {log4om}.  
 
+On the *File | Settings | General* tab, select *Prompt me to log QSO*
+to review and optionally edit each completed contact in the Log QSO
+dialog.  Select *Log automatically* instead to save completed standard
+and contest QSOs without showing that dialog.  These options are mutually
+exclusive.  Automatic logging uses the same normal logging path, including
+the ADIF file and enabled network reporting; it does not create a separate
+log.  Fox operation retains its established automatic logging behavior.
+
 The program option *Show DXCC entity and worked before status*
 (selectable on the *File | Settings | General* tab) is intended mostly for
 use on non-Windows platforms, where {jtalert} is not available.  When

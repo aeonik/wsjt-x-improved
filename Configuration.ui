@@ -2164,10 +2164,10 @@ QListView::item:hover {
           <item row="1" column="0">
            <widget class="QCheckBox" name="cbAutoLog">
             <property name="toolTip">
-             <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Check to have QSOs logged automatically, when complete.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+             <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Check to log completed QSOs automatically without showing the Log QSO dialog. Applies to standard and contest operation.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
             </property>
             <property name="text">
-             <string>Log automatically (contesting only)</string>
+             <string>Log automatically</string>
             </property>
            </widget>
           </item>

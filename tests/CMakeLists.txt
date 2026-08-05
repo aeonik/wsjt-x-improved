@@ -62,3 +62,7 @@ add_executable (test_audio_alert_sequence
   )
 target_link_libraries (test_audio_alert_sequence Qt5::Test)
 add_test (test_audio_alert_sequence test_audio_alert_sequence)
+
+add_executable (test_log_qso_automation test_log_qso_automation.cpp)
+target_link_libraries (test_log_qso_automation Qt5::Test)
+add_test (test_log_qso_automation test_log_qso_automation)

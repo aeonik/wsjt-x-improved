@@ -12,6 +12,7 @@
 #include "HelpTextWindow.hpp"
 #include "logbook/logbook.h"
 #include "MessageBox.hpp"
+#include "LogQsoAutomation.hpp"
 #include "Configuration.hpp"
 #include "models/Bands.hpp"
 #include "models/CabrilloLog.hpp"
@@ -345,11 +346,11 @@ void LogQSO::initLogQSO(QString const& hisCall, QString const& hisGrid, QString 
     m_comments = "";
   }
 
-  if (SpOp::FOX == special_op
-      || (m_config->autoLog () && ((SpOp::NONE < special_op && special_op < SpOp::FOX)
-          || SpOp::ARRL_DIGI == special_op)))
+  if (LogQsoAutomation::accept_without_prompt (m_config->autoLog (),
+                                                SpOp::FOX == special_op))
     {
-      // allow auto logging in Fox mode and contests
+      // Completed standard and contest QSOs follow Auto Log; Fox remains
+      // automatic so its established high-rate logging behavior is unchanged.
       accept();
     }
   else
