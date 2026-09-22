@@ -40,6 +40,31 @@ private Q_SLOTS:
     QCOMPARE (decoded, Modes::FT2);
   }
 
+  void autoCqReplyMatchesTheCallerQueueModes ()
+  {
+    QVERIFY (Modes::auto_cq_reply (Modes::FT8));
+    QVERIFY (Modes::auto_cq_reply (Modes::FT4));
+    QVERIFY (Modes::auto_cq_reply (Modes::FT2));
+    QVERIFY (Modes::auto_cq_reply (Modes::FST4));
+    QVERIFY (Modes::auto_cq_reply (Modes::Q65));
+    QVERIFY (Modes::auto_cq_reply (Modes::MSK144));
+    QVERIFY (Modes::auto_cq_reply (Modes::JT65));
+    QVERIFY (Modes::auto_cq_reply (Modes::JT9));
+    QVERIFY (!Modes::auto_cq_reply (Modes::WSPR));
+    QVERIFY (!Modes::auto_cq_reply (Modes::FST4W));
+    QVERIFY (!Modes::auto_cq_reply (Modes::JT4));
+    QVERIFY (!Modes::auto_cq_reply (Modes::Echo));
+    QVERIFY (!Modes::auto_cq_reply (Modes::FreqCal));
+
+    QCOMPARE (QString::fromLatin1 (Modes::decode_marker (Modes::FT2)),
+              QStringLiteral ("*"));
+    QCOMPARE (QString::fromLatin1 (Modes::decode_marker (Modes::FT4)),
+              QStringLiteral ("+"));
+    QCOMPARE (QString::fromLatin1 (Modes::decode_marker (Modes::FT8)),
+              QStringLiteral ("~"));
+    QVERIFY (Modes::decode_marker (Modes::WSPR) == nullptr);
+  }
+
   void transmitWindowMatchesFt2Frame ()
   {
     // 105 symbols at 288 samples/symbol plus the normal 0.5 s guard.

@@ -1463,7 +1463,7 @@ When not checked you can view the calibration results.</string>
                      <widget class="QCheckBox" name="cbQueueReplies">
                       <property name="toolTip">
                        <string>Remember all valid replies to your CQ and work them one at a time.
-Only one standard FT8 signal is transmitted. When the queue is empty,
+Only one standard signal is transmitted. When the queue is empty,
 transmission stops instead of automatically calling CQ again.</string>
                       </property>
                       <property name="accessibleDescription">

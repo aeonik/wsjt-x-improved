@@ -554,8 +554,9 @@ MainWindow::MainWindow(QDir const& temp_directory, bool multiple,
   ui->decodedTextBrowser->set_configuration (&m_config, true);
   ui->decodedTextBrowser2->set_configuration (&m_config);
 
-  // The standard caller queue is a view over typed FT8 decode data.  It is
-  // deliberately separate from the fixed-width Fox hound queue.
+  // The standard caller queue is a view over typed standard-message
+  // decodes for modes that have automatic CQ reply. It is deliberately
+  // separate from the fixed-width Fox hound queue.
   ui->callerQueueTableView->setModel (&m_standardCallerQueue);
   ui->callerQueueTableView->horizontalHeader ()->setSectionResizeMode (
       QHeaderView::ResizeToContents);
@@ -3734,7 +3735,7 @@ void MainWindow::statusChanged()
       && (!m_standardCallerQueue.isEmpty ()
           || m_standardCallerQueue.isCollectingReplies ()))
     {
-      clearStandardCallerQueue (tr ("Caller queue cleared because ordinary FT8 mode ended."));
+      clearStandardCallerQueue (tr ("Caller queue cleared because this mode does not use it."));
     }
   updateStandardCallerQueueUi ();
   if (m_specOp==SpecOp::Q65_PILEUP && m_mode != "Q65") on_actionQ65_triggered();
@@ -9654,7 +9655,8 @@ void MainWindow::on_genStdMsgsPushButton_clicked()          //genStdMsgs button
 
 bool MainWindow::standardCallerQueueAvailable () const
 {
-  return "FT8" == m_mode && SpecOp::NONE == m_specOp;
+  return SpecOp::NONE == m_specOp
+    && Modes::auto_cq_reply (Modes::value (m_mode));
 }
 
 bool MainWindow::standardCallerQueueEnabled () const
@@ -10492,7 +10494,7 @@ void MainWindow::updateStandardCallerQueueUi ()
   QString state_text;
   auto const waiting = m_standardCallerQueue.waitingCount ();
   if (!available)
-    state_text = tr ("Caller queue is available in ordinary FT8 mode only.");
+    state_text = tr ("Caller queue is available for modes with automatic CQ reply.");
   else if (!enabled)
     state_text = tr ("Queue replies disabled (%1 waiting).").arg (waiting);
   else if (m_standardCallerQueue.isPaused ())
@@ -13591,10 +13593,15 @@ void MainWindow::externalQueueCaller (
       reject ("invalid external caller source");
       return;
     }
-  if (protocol_mode != "FT8" || m_mode != "FT8"
-      || m_freqNominal != dial_frequency || mode_marker != "~")
+  auto const queue_mode = Modes::value (m_mode);
+  auto const queue_marker = Modes::decode_marker (queue_mode);
+  if (!standardCallerQueueAvailable ()
+      || protocol_mode != m_mode
+      || m_freqNominal != dial_frequency
+      || !queue_marker
+      || mode_marker != QLatin1String {queue_marker})
     {
-      reject ("caller does not match the active ordinary FT8 dial and mode");
+      reject ("caller does not match the active mode and dial");
       return;
     }
   if (!standardCallerQueueEnabled () || m_standardCallerQueue.isPaused ()
@@ -13608,7 +13615,7 @@ void MainWindow::externalQueueCaller (
   if (!m_monitoring || m_tune || m_diskData || m_bFastMode
       || SpecOp::NONE != m_specOp)
     {
-      reject ("WSJT-X is not in a live ordinary FT8 queue run");
+      reject ("WSJT-X is not in a live caller-queue run");
       return;
     }
   if (low_confidence)
@@ -13619,7 +13626,7 @@ void MainWindow::externalQueueCaller (
   if (!ExternalDecodePolicy::receive_offset_is_valid_for_mode (
         protocol_mode, delta_frequency))
     {
-      reject ("external caller offset is outside the FT8 range");
+      reject ("external caller offset is outside the target mode range");
       return;
     }
   if (slot_epoch_ms > static_cast<quint64> (std::numeric_limits<qint64>::max ()))
@@ -15513,8 +15520,8 @@ void MainWindow::on_cbCQonly_toggled(bool)
 
 void MainWindow::on_cbAutoSeq_toggled(bool b)
 {
-  ui->respondComboBox->setVisible((m_mode.startsWith ("FT") or m_mode=="FST4"
-      or m_mode=="Q65" or m_mode=="MSK144" or m_mode=="JT65" or m_mode=="JT9") and b);
+  ui->respondComboBox->setVisible (
+      Modes::auto_cq_reply (Modes::value (m_mode)) && b);
   if (standardCallerQueueEnabled ())
     {
       if (!b)

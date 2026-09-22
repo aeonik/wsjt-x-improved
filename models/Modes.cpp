@@ -53,6 +53,41 @@ auto Modes::value (QString const& s) -> Mode
   return p != end ? static_cast<Mode> (p - mode_names) : ALL;
 }
 
+bool Modes::auto_cq_reply (Mode mode)
+{
+  switch (mode)
+    {
+    case JT65:
+    case JT9:
+    case MSK144:
+    case FT8:
+    case FT4:
+    case FT2:
+    case FST4:
+    case Q65:
+      return true;
+    default:
+      return false;
+    }
+}
+
+char const * Modes::decode_marker (Mode mode)
+{
+  switch (mode)
+    {
+    case JT65: return "#";
+    case JT9: return "@";
+    case JT4: return "$";
+    case MSK144: return "&";
+    case FT8: return "~";
+    case FT4: return "+";
+    case FT2: return "*";
+    case FST4: return "`";
+    case Q65: return ":";
+    default: return nullptr;
+    }
+}
+
 QVariant Modes::data (QModelIndex const& index, int role) const
 {
   QVariant item;

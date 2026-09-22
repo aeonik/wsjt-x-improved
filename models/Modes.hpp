@@ -62,6 +62,13 @@ public:
   static char const * name (Mode);
   static Mode value (QString const&);
 
+  // Modes that show the CQ reply menu (CQ: None, CQ: First, and the
+  // distance/SNR choices). The standard caller queue uses this same set.
+  static bool auto_cq_reply (Mode);
+
+  // Band Activity marker for one mode, or nullptr when it has none.
+  static char const * decode_marker (Mode);
+
   // Implement the QAbstractListModel interface
   int rowCount (QModelIndex const& parent = QModelIndex {}) const override
   {
